@@ -32,6 +32,28 @@ http://:9080 {
 		-Server
 	}
 
+	# Magnitude web app (admins). The app has no base-path setting: it loads /assets and /favicon.svg, calls /rpc and /auth/session, and keeps its
+	# own pages at /, /models, /connections, /usage and /settings (a pathname router). So besides the entry point /magnitude/ it needs these root
+	# paths, all behind Authelia (admins) and listed in the Authelia access rules. /auth/session is matched before the /auth* portal below.
+	# Landing on /magnitude/ makes the app move itself to /; a reload there goes back to the dashboard, so always enter through /magnitude/.
+	@magnitude path /assets/* /favicon.svg /rpc /rpc/* /auth/session /auth/session/* /models /connections /usage /settings
+	redir /magnitude /magnitude/
+	handle /magnitude/* {
+		route {
+			import authelia
+			uri strip_prefix /magnitude
+			reverse_proxy 127.0.0.1:10100 {
+				import stream
+			}
+		}
+	}
+	handle @magnitude {
+		import authelia
+		reverse_proxy 127.0.0.1:10100 {
+			import stream
+		}
+	}
+
 	# Login portal
 	handle /auth* {
 		reverse_proxy 127.0.0.1:9091

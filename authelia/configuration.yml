@@ -56,6 +56,16 @@ access_control:
         - '^/comfy([/?].*)?$'
       subject: 'group:admins'
       policy: two_factor
+    - domain: '{{ env "PUBLIC_HOST" }}'
+      resources:
+        - '^/magnitude([/?].*)?$'      # Magnitude web app; it also uses these root paths (see caddy/Caddyfile)
+        - '^/assets/.*$'
+        - '^/favicon\.svg$'
+        - '^/rpc([/?].*)?$'
+        - '^/auth/session([/?].*)?$'
+        - '^/(models|connections|usage|settings)([/?].*)?$'
+      subject: 'group:admins'
+      policy: two_factor
 
 identity_providers:
   oidc:

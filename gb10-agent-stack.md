@@ -36,7 +36,7 @@ flowchart LR
 | `caddy` (host network) | Only entry point (`127.0.0.1:9080`, published by Funnel). Path routing and `forward_auth` to Authelia. Three more listeners on docker0, none published: `https://172.17.0.1:8443` serves only `/llm/*/mcp` to the sandbox; `http://172.17.0.1:9081` only the OIDC token and userinfo endpoints for Grafana, LiteLLM, Portainer and JupyterHub; `https://<PUBLIC_HOST>` bound to `172.17.0.1:443` (Caddy's internal CA) only the OIDC discovery, keys and token endpoints for MinIO (see §3) |
 | `authelia` | Login portal, password + TOTP/passkey on every UI path, and the OpenID Connect provider for Portainer, Grafana, LiteLLM, JupyterHub and MinIO. Users in `authelia/users.yml` |
 | `litellm` + `litellm-db` | OpenAI-compatible gateway at `/llm/v1`: virtual keys, rate limits, budgets, usage; MCP gateway; Prometheus + OTel. A `*` route to Magnitude (every pulled model under its own name, listed through `check_provider_endpoint`) and `kokoro` (alias `tts-1`) |
-| `magnitude` | Magnitude inference engine (GGUF models over GPU, RAM and SSD). OpenAI API at `/inference/v1` with a network key (`secrets/magnitude.env`), reached only by LiteLLM; its web app is published on `127.0.0.1:10100` only (no base-path support, so no Caddy route). Models are pulled with `magnitude models pull` and live in the `magnitude_data` volume |
+| `magnitude` | Magnitude inference engine (GGUF models over GPU, RAM and SSD). OpenAI API at `/inference/v1` with a network key (`secrets/magnitude.env`), reached only by LiteLLM; its web app has no base-path support, so Caddy serves it at `/magnitude/` plus the root paths it uses (`/assets`, `/rpc`, `/auth/session`, its pages), admins only. Models are pulled with `magnitude models pull` and live in the `magnitude_data` volume |
 | `kokoro` | Kokoro-FastAPI text-to-speech on the CPU, always on; reached only through LiteLLM |
 | `comfyui`, `comfy-mcp` | FLUX schnell fp8; `comfy-mcp` exposes `generate_image` / `list_checkpoints` and returns a link, never image bytes |
 | `admin-dashboard` | Landing page at `/home`: app tiles, notebook links, system status, and tabs *Models*, *Agent runtime* (OpenClaw devices) and *Temporary sudo* (admins); `/connect` |
@@ -69,6 +69,7 @@ Networks: `ai` (apps), `obs` (telemetry), `notebooks` (JupyterHub, the notebook 
 | `/s3/*` | MinIO console `127.0.0.1:9001` (OIDC, no `forward_auth`) | admins, users (the group names the MinIO policy) |
 | `/term/*` | ttyd on a Unix socket (`data/ttyd/run`), `Remote-User` set by Caddy | admins, users |
 | `/comfy/*` | ComfyUI | admins |
+| `/magnitude/` and `/assets/*`, `/favicon.svg`, `/rpc`, `/auth/session`, `/models`, `/connections`, `/usage`, `/settings` | Magnitude web app (`127.0.0.1:10100`); root paths because the app cannot be moved under a prefix | admins |
 | `/brand/*`, `/favicon.ico`, `/get_favicon` | static files from `branding/` (public: login pages and Portainer's logo URL load them) | anyone |
 | anything else, and the old `/admin` | redirect to `/home/` | |
 

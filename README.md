@@ -59,7 +59,7 @@ docker compose exec magnitude magnitude models recommend --limit 5
 docker compose exec magnitude magnitude models pull "<MODEL_ID>"
 curl -s -H "Authorization: Bearer $(python3 -c 'import json;print(json.load(open("secrets/litellm_keys.json"))[1]["key"])')" http://127.0.0.1:4000/llm/v1/models   # key layout: see the file; any key with "*" works
 ```
-Clients call LiteLLM (`/llm/v1`) with the model's own name as `model`; nothing to add to `litellm/config.yaml`. Magnitude's web app is published on `127.0.0.1:10100` only (it cannot sit under a Caddy path); use `ssh -L 10100:127.0.0.1:10100 <host>`. The network key is in `secrets/magnitude.env`. **Do not generate images while a model loads** (the memory a model gets is sized from what is free).
+Clients call LiteLLM (`/llm/v1`) with the model's own name as `model`; nothing to add to `litellm/config.yaml`. Magnitude's web app (admins) is at `/magnitude/`, also on the dashboard; enter through that address, not a reload of `/`. The network key it asks for is in `secrets/magnitude.env`. **Do not generate images while a model loads** (the memory a model gets is sized from what is free).
 
 **4. Go public and sign in**
 ```bash

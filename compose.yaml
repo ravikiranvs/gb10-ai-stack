@@ -173,8 +173,7 @@ services:
   # Magnitude (magnitudedev/magnitude): inference engine for GGUF models, spread over GPU, RAM and SSD. One image for CPU, CUDA and Vulkan.
   # OpenAI-compatible API at /inference/v1 (bearer = the network key); LiteLLM is its only API client. Models are pulled by hand:
   #   docker compose exec magnitude magnitude models pull "<id>"       (see README, "Models")
-  # Its web app has no base-path setting (absolute /assets, /rpc, /auth/session), so it cannot sit under a Caddy path prefix: it is
-  # published on loopback only (127.0.0.1:10100); reach it with an SSH tunnel.
+  # Its web app has no base-path setting, so Caddy serves it at /magnitude/ plus a few root paths (see the Caddyfile); admins only.
   magnitude:
     <<: *gpu
     image: ${MAGNITUDE_IMAGE}

@@ -97,6 +97,7 @@
   </header>
   <main>
     <nav class="apps">
+      {% if who.admin %}<a class="app" href="/magnitude/"><img src="static/icons/magnitude.svg" alt=""><div><b>Magnitude</b><small>Pull &amp; run models</small></div></a>{% endif %}
       {% if who.admin %}<a class="app" href="/comfy/"><img src="static/icons/comfyui.png" alt="" class="full"><div><b>ComfyUI</b><small>Image workflows</small></div></a>{% endif %}
       <a class="app" href="/grafana/"><img src="static/icons/grafana.svg" alt=""><div><b>Grafana</b><small>Metrics &amp; dashboards</small></div></a>
       <a class="app" href="/jupyter/"><img src="static/icons/jupyter.png" alt=""><div><b>Jupyter</b><small>Notebooks &amp; GPU</small></div></a>
