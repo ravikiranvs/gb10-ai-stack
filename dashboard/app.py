@@ -20,7 +20,6 @@ from fastapi.templating import Jinja2Templates
 import devices
 import elevate
 
-LLAMA_SWAP_URL = os.environ.get("LLAMA_SWAP_URL", "http://model-runner:8000")
 COMFY_URL = os.environ.get("COMFY_URL", "http://comfyui:8188")
 COMFY_WORKFLOW = Path(os.environ.get("COMFY_WORKFLOW", "/app/workflows/flux-schnell-api.json"))
 COMFY_IDLE_SECONDS = int(os.environ.get("COMFY_IDLE_MINUTES", "10")) * 60
@@ -32,7 +31,6 @@ NEMOCLAW_SANDBOX = os.environ.get("NEMOCLAW_SANDBOX", "nemoclaw-assistant")
 LITELLM_CONFIG = Path(os.environ.get("LITELLM_CONFIG", "/app/litellm.yaml"))
 PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "")
 
-MODEL_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 log = logging.getLogger("dashboard")
 
 
@@ -88,7 +86,7 @@ def tiny_workflow() -> dict:
 
 
 def litellm_names() -> dict[str, list[str]]:
-    """The model names developers pass to LiteLLM, by the backend model they reach (the id llama-swap or Kokoro serves),
+    """The model names developers pass to LiteLLM, by the backend model they reach (the id Kokoro serves),
     read from litellm/config.yaml: {"qwen3.6-35b": ["qwen3.6-35b", "agent"], "kokoro": ["kokoro", "tts-1"], ...}."""
     try:
         cfg = yaml.safe_load(LITELLM_CONFIG.read_text()) or {}
@@ -110,10 +108,8 @@ def litellm_names() -> dict[str, list[str]]:
 
 async def collect_status() -> dict:
     async with httpx.AsyncClient() as c:
-        (models, running, comfy_queue, comfy_stats, containers,
+        (comfy_queue, comfy_stats, containers,
          mem_avail, mem_total, gpu_util, gpu_temp, gpu_power, gpu_age) = await asyncio.gather(
-            get_json(c, f"{LLAMA_SWAP_URL}/v1/models"),
-            get_json(c, f"{LLAMA_SWAP_URL}/running"),
             get_json(c, f"{COMFY_URL}/queue"),
             get_json(c, f"{COMFY_URL}/system_stats"),
             get_json(c, f"{DOCKER_URL}/containers/json", params={"all": "1"}),
@@ -124,12 +120,6 @@ async def collect_status() -> dict:
             prom_scalar(c, "gb10_gpu_power_watts"),
             prom_scalar(c, "time() - gb10_gpu_collector_timestamp_seconds"),
         )
-
-    run_state = {r.get("model"): r.get("state", "ready") for r in (running or {}).get("running", [])}
-    llm = [
-        {"id": m["id"], "name": m.get("name") or m["id"], "state": run_state.get(m["id"], "stopped")}
-        for m in (models or {}).get("data", [])
-    ]
 
     comfy_busy = bool(comfy_queue and (comfy_queue.get("queue_running") or comfy_queue.get("queue_pending")))
     idle_for = int(time.monotonic() - comfy_state.last_activity)
@@ -154,18 +144,18 @@ async def collect_status() -> dict:
     )
     sandbox = next((s for s in services if NEMOCLAW_SANDBOX in s["name"]), None)
     tts = next((s for s in services if "kokoro" in s["name"]), None)
+    magnitude = next((s for s in services if "magnitude" in s["name"]), None)
 
     gib = 1024 ** 3
     return {
-        "models": llm,
         "api_names": litellm_names(),
         "api_base": f"https://{PUBLIC_HOST}/llm/v1" if PUBLIC_HOST else "/llm/v1",
-        "model_runner_reachable": models is not None,
         "image": image,
         "services": services,
         "docker_reachable": containers is not None,
         "sandbox": sandbox,
         "tts": tts,
+        "magnitude": magnitude,
         "memory": {
             "available_gib": round(mem_avail / gib, 1) if mem_avail else None,
             "total_gib": round(mem_total / gib, 1) if mem_total else None,
@@ -211,14 +201,6 @@ async def comfy_idle_watcher() -> None:
             except Exception:
                 log.exception("ComfyUI idle watcher iteration failed")
             await asyncio.sleep(60)
-
-
-async def start_model(model_id: str) -> None:
-    async with httpx.AsyncClient() as c:
-        try:
-            await c.get(f"{LLAMA_SWAP_URL}/upstream/{model_id}/health", timeout=900)
-        except httpx.HTTPError:
-            log.exception("Starting %s failed", model_id)
 
 
 async def warm_comfy() -> None:
@@ -279,31 +261,6 @@ async def api_status(request: Request):
     if not who["admin"]:
         status.pop("services", None)   # container names and states are for admins
     return JSONResponse(status)
-
-
-@app.post("/api/models/{model_id}/up", response_class=HTMLResponse)
-async def model_up(model_id: str, request: Request, tasks: BackgroundTasks):
-    require_admin(request)
-    if not MODEL_ID.match(model_id):
-        raise HTTPException(400, "Invalid model id")
-    tasks.add_task(start_model, model_id)
-    return await models_partial(request)
-
-
-@app.post("/api/models/{model_id}/down", response_class=HTMLResponse)
-async def model_down(model_id: str, request: Request):
-    require_admin(request)
-    if not MODEL_ID.match(model_id):
-        raise HTTPException(400, "Invalid model id")
-    async with httpx.AsyncClient() as c:
-        r = await c.post(f"{LLAMA_SWAP_URL}/api/models/unload/{model_id}", timeout=60)
-    if r.status_code == 404:
-        raise HTTPException(404, f"Unknown model '{model_id}'")
-    if r.status_code == 405:
-        raise HTTPException(501, "This llama-swap version has no per-model unload endpoint")
-    if r.status_code >= 400:
-        raise HTTPException(502, f"llama-swap returned {r.status_code}")
-    return await models_partial(request)
 
 
 @app.post("/api/image/warm", response_class=HTMLResponse)

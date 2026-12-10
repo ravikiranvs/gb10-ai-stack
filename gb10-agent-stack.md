@@ -19,7 +19,7 @@ flowchart LR
     CD --> TT["ttyd /term"] -->|"SSH cert, 172.17.0.1:2222"| HS["host sshd → person's Linux account"]
     GF & LL & PT & JH & S3 -.->|OIDC| AU
     CD --> OC["OpenClaw /openclaw<br/>(sandbox forward :18789)"]
-    LL --> MR["model-runner<br/>llama-swap → vLLM (Qwen, Whisper)"]
+    LL --> MR["magnitude<br/>GGUF models (OpenAI API)"]
     LL --> KO["kokoro (CPU TTS)"]
     LL --> MCP["comfy-mcp"] --> CU
     SB["OpenShell sandbox<br/>OpenClaw agent"] -->|"inference.local"| LL
@@ -35,8 +35,8 @@ flowchart LR
 |---|---|
 | `caddy` (host network) | Only entry point (`127.0.0.1:9080`, published by Funnel). Path routing and `forward_auth` to Authelia. Three more listeners on docker0, none published: `https://172.17.0.1:8443` serves only `/llm/*/mcp` to the sandbox; `http://172.17.0.1:9081` only the OIDC token and userinfo endpoints for Grafana, LiteLLM, Portainer and JupyterHub; `https://<PUBLIC_HOST>` bound to `172.17.0.1:443` (Caddy's internal CA) only the OIDC discovery, keys and token endpoints for MinIO (see §3) |
 | `authelia` | Login portal, password + TOTP/passkey on every UI path, and the OpenID Connect provider for Portainer, Grafana, LiteLLM, JupyterHub and MinIO. Users in `authelia/users.yml` |
-| `litellm` + `litellm-db` | OpenAI-compatible gateway at `/llm/v1`: virtual keys, rate limits, budgets, usage; MCP gateway; Prometheus + OTel. Models `agent`/`qwen3.6-35b`, `whisper` (alias `whisper-1`), `kokoro` (alias `tts-1`) |
-| `model-runner` | llama-swap running vLLM: Qwen (`qwen3.6-35b`, kept loaded: `ttl: 0` + startup preload, group `agent` persistent) and Whisper large-v3-turbo (loaded on first request, unloaded after 5 idle minutes, its own group so it never evicts Qwen) |
+| `litellm` + `litellm-db` | OpenAI-compatible gateway at `/llm/v1`: virtual keys, rate limits, budgets, usage; MCP gateway; Prometheus + OTel. A `*` route to Magnitude (every pulled model under its own name, listed through `check_provider_endpoint`) and `kokoro` (alias `tts-1`) |
+| `magnitude` | Magnitude inference engine (GGUF models over GPU, RAM and SSD). OpenAI API at `/inference/v1` with a network key (`secrets/magnitude.env`), reached only by LiteLLM; its web app is published on `127.0.0.1:10100` only (no base-path support, so no Caddy route). Models are pulled with `magnitude models pull` and live in the `magnitude_data` volume |
 | `kokoro` | Kokoro-FastAPI text-to-speech on the CPU, always on; reached only through LiteLLM |
 | `comfyui`, `comfy-mcp` | FLUX schnell fp8; `comfy-mcp` exposes `generate_image` / `list_checkpoints` and returns a link, never image bytes |
 | `admin-dashboard` | Landing page at `/home`: app tiles, notebook links, system status, and tabs *Models*, *Agent runtime* (OpenClaw devices) and *Temporary sudo* (admins); `/connect` |
@@ -81,7 +81,7 @@ Access rules live in `authelia/configuration.yml` (`default_policy: deny`, `two_
 | Browser | Authelia session (password + TOTP or passkey). Dashboard, OpenClaw, Terminal, ComfyUI and the LiteLLM UI are checked by Caddy (`forward_auth`); Grafana, Portainer, LiteLLM, JupyterHub and MinIO sign in through OIDC (below). *Account* on the dashboard opens Authelia's settings (password, authenticators, security keys) |
 | OIDC apps | Authelia clients `grafana`, `portainer`, `litellm`, `jupyterhub`, `minio` (`authelia/configuration.yml`; every sign-in needs two-factor). Grafana: `admins` → Admin, others Viewer. Portainer (EE): `admins` → Administrator, `users` team → Standard User. LiteLLM: only the `litellm` group may sign in (its SSO is free for 5 users), everyone starts as a viewer. JupyterHub: `admins` are Hub admins. MinIO: the `groups` claim names the policy (`minio/policies/admins.json`, `users.json`) |
 | API clients | LiteLLM virtual key: `laptop` (any model, 30 rpm, $50 / 30 d), `scripts` (`agent`, 10 rpm), `openclaw-sandbox` (60 rpm, the only key with MCP access) |
-| Notebooks | Each person's container gets their own LiteLLM key `nb-<user>` (10 rpm; `agent`, `whisper`, `kokoro`) and MinIO key, both derived from `secrets/jupyterhub_cred_secret` by `bridge_spawner.py` and created through ops-bridge (`litellm.key`, `s3.provision`), so nothing is stored and they are stable across restarts |
+| Notebooks | Each person's container gets their own LiteLLM key `nb-<user>` (10 rpm; every Magnitude model, `kokoro`) and MinIO key, both derived from `secrets/jupyterhub_cred_secret` by `bridge_spawner.py` and created through ops-bridge (`litellm.key`, `s3.provision`), so nothing is stored and they are stable across restarts |
 | Sandbox → LiteLLM | `openclaw-sandbox` key held in the OpenShell credential store; never inside the sandbox |
 | Dashboard / JupyterHub → ops-bridge | Bearer tokens `secrets/bridge_dashboard_token`, `secrets/bridge_jupyterhub_token` (the Hub may call only `notebook.*`) |
 | Terminal → host | ttyd trusts `Remote-User` (Caddy strips any client copy and refuses without it), signs a one-minute SSH certificate with `secrets/ssh_ca` for that principal; the host sshd accepts only certificates and only `gb10-users` |
@@ -93,14 +93,11 @@ Access rules live in `authelia/configuration.yml` (`default_policy: deny`, `two_
 
 ## 4. Models and memory
 
-- Agent model: `--gpu-memory-utilization 0.30` (~36 GB), `--max-model-len 262144` (KV cache 595,221 tokens, i.e. 2.27 full-length requests at once; it was 609k at 131072), 4 concurrent sequences. Multimodal, so there is no separate vision model.
-- Whisper large-v3-turbo: `--gpu-memory-utilization 0.04` (~5 GB), port `10002`, loads in about 75 s on the first transcription and unloads after 5 idle minutes (`ttl: 300`). FlashAttention 2 has no `sm_121` kernels, so it runs with `--attention-backend TRITON_ATTN --mm-encoder-attn-backend TORCH_SDPA`. The llama-swap groups (`agent` persistent and exclusive, `speech` non-swapping) keep it from evicting Qwen.
+- Language models: served by Magnitude, which fits each model to the memory available (GPU, then RAM, then SSD) and keeps a reserve; a container memory limit on `magnitude` caps it. Models load on demand.
 - Kokoro runs on the CPU and takes no GPU memory.
 - ComfyUI loads FLUX on demand (~20 to 25 GB) and the dashboard frees it after `COMFY_IDLE_MINUTES` (10).
 - Notebooks get the GPU too, capped only in host memory (`NOTEBOOK_MEM_LIMIT`, 16g each); the GB10's unified memory cannot be partitioned, so a large notebook competes with everything above.
-- Budget: keep Σ(`gpu-memory-utilization` × 121 GB) + ComfyUI peak + notebooks + 20 GB under ~115 GB.
-- Cold start of the agent: ~330 s with empty caches, ~200 s afterwards (compile and CUDA JIT caches are on the `vllm_cache` volume).
-- vLLM sizes its KV cache from free memory at start, so a ComfyUI load during that window breaks it. Do not generate images while the model loads.
+- Budget: keep Magnitude's working set + ComfyUI peak + notebooks + 20 GB under ~115 GB; Magnitude sizes itself from free memory, so do not load FLUX while it loads a model.
 
 ## 5. Image generation path
 
@@ -143,7 +140,7 @@ The dashboard (FastAPI + HTMX, behind `/home`, flat dark monospace theme; logo a
 
 ## 10. Observability
 
-Alloy receives OTLP (LiteLLM and vLLM traces), ships container logs (via the socket proxy) to Loki, spans to Tempo and span metrics to Prometheus. Prometheus scrapes node-exporter, cAdvisor, LiteLLM (`/llm/metrics`, master key), vLLM (`model-runner:10001` for Qwen, `:10002` for Whisper; each down while its model is unloaded), Alloy, Tempo and Loki. DCGM does not work on GB10 unified memory, so `gpu-exporter` writes `nvidia-smi` values to node-exporter's textfile collector. Grafana ships one board (`gb10-overview.json`). node-exporter runs with `--no-collector.cpufreq`, which hangs on the GB10. No alerts are provisioned.
+Alloy receives OTLP (LiteLLM traces), ships container logs (via the socket proxy) to Loki, spans to Tempo and span metrics to Prometheus. Prometheus scrapes node-exporter, cAdvisor, LiteLLM (`/llm/metrics`, master key), vLLM (`model-runner:10001` for Qwen, `:10002` for Whisper; each down while its model is unloaded), Alloy, Tempo and Loki. DCGM does not work on GB10 unified memory, so `gpu-exporter` writes `nvidia-smi` values to node-exporter's textfile collector. Grafana ships one board (`gb10-overview.json`). node-exporter runs with `--no-collector.cpufreq`, which hangs on the GB10. No alerts are provisioned.
 
 ## 11. Updating
 

@@ -10,7 +10,7 @@ Created from `.env.example` by `scripts/init-secrets.sh`. Holds no secrets. Afte
 |---|---|---|
 | `PUBLIC_HOST` | **Set this.** Your Tailscale name, no scheme. Used for the Authelia cookie and rules, redirects, Grafana URL, OpenClaw origin | `gb10.tail1234.ts.net` |
 | `DOCKER_BRIDGE_IP` | **Check.** What the sandbox sees as `host.openshell.internal`; LiteLLM `:4000` and Alloy `:4318` publish on it. Must equal the gateway of the `openshell-docker` network, known only after the first onboard (README step 5). Re-check after any recreate of that network and after a reboot | `172.17.0.1`, later `172.21.0.1` |
-| `MODELS_DIR` | Model weights: `hf/` for vLLM, `comfy/` for ComfyUI | `/srv/models` |
+| `MODELS_DIR` | Model weights: `comfy/` for ComfyUI (Magnitude keeps its models in the `magnitude_data` volume) | `/srv/models` |
 | `TZ` | Timezone | `UTC` |
 | `PORTAINER_IMAGE` | Portainer EE tag (arm64). Needs a license, entered in the UI | `portainer/portainer-ee:2.45.3` |
 | `*_IMAGE`, `LLAMA_SWAP_VERSION`, `COMFYUI_REF` | Pinned versions | see `.env.example` |
@@ -77,8 +77,7 @@ docker compose exec authelia authelia storage user webauthn delete <username> --
 |---|---|
 | `authelia/configuration.yml` | Templated from `.env`. Session lengths, lockout, access rules (`group:admins` / `group:users` per path; `/llm` is `admins` + `litellm`; `/comfy` admins only), the OIDC clients (`portainer`, `grafana`, `jupyterhub`, `minio`, `litellm`) and their authorization policies. Notifier switches on `SMTP_ADDRESS` |
 | `caddy/Caddyfile` | Routes. Listeners `127.0.0.1:9080` (Funnel target), `https://172.17.0.1:8443` (sandbox MCP; must equal `MCP_URL` in `nemoclaw-setup.sh`) `http://172.17.0.1:9081` (OIDC token/userinfo for Grafana, LiteLLM, Portainer, JupyterHub) and `https://<PUBLIC_HOST>` on `172.17.0.1:443` (OIDC discovery for MinIO, Caddy's internal CA); upstream ports must match `compose.yaml`. `/brand/*` and `/favicon.ico` serve `branding/` |
-| `litellm/config.yaml` | Model names (`agent`, `qwen3.6-35b`, `whisper`, `kokoro`; aliases `whisper-1`, `tts-1`; the dashboard's *Models* tab reads this file), the `comfy_image` MCP server, 900 s timeouts (must exceed a vLLM cold start), `trusted_proxy_ranges` (Docker address pools) |
-| `model-runner/llama-swap.yaml` | The vLLM command: model ID, `--served-model-name` (matches LiteLLM and Prometheus), fixed port `10001`, `--gpu-memory-utilization 0.30`, `--max-model-len 262144` (keep equal to OpenClaw's context window), `--tool-call-parser qwen3_coder` (wrong value = empty `tool_calls`), `ttl: 0` + `preload` (always loaded). Whisper on port `10002` with `ttl: 300` and the two `sm_121` attention flags; the `groups` keep it from evicting Qwen. Hot-reloads and restarts vLLM: 3 to 4 minutes |
+| `litellm/config.yaml` | Model names (a `*` route to Magnitude, so every pulled model is served under its own name; `kokoro`, alias `tts-1`; the dashboard's *Models* tab reads this file), the `comfy_image` MCP server, 900 s timeouts (must exceed a vLLM cold start), `trusted_proxy_ranges` (Docker address pools) |
 | `comfyui/workflows/flux-schnell-api.json` | `ckpt_name` must exist in `${MODELS_DIR}/comfy/checkpoints/`. `comfy-mcp` and the dashboard warm-up address nodes `1`–`7` by ID |
 | `ops-bridge/actions.yaml` | The complete allow-list of container actions, per client token. Validated at start-up; the bridge refuses to start on a mistake. Header of the file documents every option |
 | `openclaw/openclaw.patch.json5` | Applied in the sandbox by `nemoclaw-setup.sh config` (`__PUBLIC_HOST__` filled from `.env`): public origin, base path `/openclaw`, allowed origins. `gateway.auth` stays unset on purpose |
@@ -90,7 +89,7 @@ docker compose exec authelia authelia storage user webauthn delete <username> --
 | `branding/` | Logo and favicon for Authelia, LiteLLM, Portainer, Grafana and the dashboard; regenerate the PNG/ICO files with `scripts/make-branding.py` (the SVGs are hand-written to match) |
 | `observability/*` | Prometheus targets and retention (30 d; Tempo 14 d), Alloy pipeline, Grafana provisioning and board |
 
-Container environment (in `compose.yaml`): `comfy-mcp` — `COMFY_PUBLIC_URL` (link returned to the agent), `COMFY_INLINE_IMAGE=false` (inline images become huge base64 in OpenClaw's context), `COMFY_MAX_IMAGE_BYTES`, `COMFY_TIMEOUT_SECONDS`. Dashboard — `ADMIN_GROUP`, `USER_GROUP`, `BRIDGE_URL`, `OPENCLAW_ENROLL_MINUTES` (enrollment window, default 10); it mounts `/run/gb10-elevate` for the sudo daemon's socket. JupyterHub — `NOTEBOOK_NETWORK` (`ai-stack_notebooks`). ops-bridge — `BRIDGE_MAX_CONCURRENT` (4). Model-runner — cache paths on the `vllm_cache` volume (reset: `docker volume rm ai-stack_vllm_cache`).
+Container environment (in `compose.yaml`): `comfy-mcp` — `COMFY_PUBLIC_URL` (link returned to the agent), `COMFY_INLINE_IMAGE=false` (inline images become huge base64 in OpenClaw's context), `COMFY_MAX_IMAGE_BYTES`, `COMFY_TIMEOUT_SECONDS`. Dashboard — `ADMIN_GROUP`, `USER_GROUP`, `BRIDGE_URL`, `OPENCLAW_ENROLL_MINUTES` (enrollment window, default 10); it mounts `/run/gb10-elevate` for the sudo daemon's socket. JupyterHub — `NOTEBOOK_NETWORK` (`ai-stack_notebooks`). ops-bridge — `BRIDGE_MAX_CONCURRENT` (4). Magnitude — `/data` is the `magnitude_data` volume; image `MAGNITUDE_IMAGE`.
 
 ## Scripts
 
@@ -109,9 +108,8 @@ Container environment (in `compose.yaml`): `comfy-mcp` — `COMFY_PUBLIC_URL` (l
 |---|---|
 | `PUBLIC_HOST` | `.env` only; everything else derives from it |
 | `NEMOCLAW_SANDBOX` | `.env` → `nemoclaw-setup.sh`, ops-bridge, dashboard |
-| `whisper` / `kokoro` | `litellm/config.yaml`, `llama-swap.yaml` (`whisper-large-v3-turbo`), the notebook key's model list in `ops-bridge/actions.yaml` |
-| `qwen3.6-35b` / `agent` | `llama-swap.yaml`, `litellm/config.yaml`, `create-litellm-keys.sh`, `prometheus.yml` (label), `nemoclaw-setup.sh` (`NEMOCLAW_MODEL=agent`) |
-| Ports `10001` (Qwen), `10002` (Whisper) | `llama-swap.yaml`, `prometheus.yml` |
+| `kokoro` | `litellm/config.yaml`, the notebook key's model list in `ops-bridge/actions.yaml` |
+| `MAGNITUDE_NETWORK_KEY` | `secrets/magnitude.env` (read by `magnitude` and `litellm`), `litellm/config.yaml` (`api_key`) |
 | `/llm` root path | `compose.yaml` (`SERVER_ROOT_PATH`), Caddyfile, `prometheus.yml`, `create-litellm-keys.sh`, NemoClaw provider URL |
 | `admins` / `users` groups | `users.yml`, `authelia/configuration.yml`, `compose.yaml` (`ADMIN_GROUP`, `USER_GROUP`) |
 | `/connect` | Caddyfile route, Authelia rule, `dashboard/app.py` |
@@ -130,7 +128,7 @@ Container environment (in `compose.yaml`): `comfy-mcp` — `COMFY_PUBLIC_URL` (l
 | MinIO OIDC alias `<PUBLIC_HOST>` → `172.17.0.1:443` | Caddyfile (last site block), `compose.yaml` (`minio` `extra_hosts`, `data/caddy-root.crt`) |
 | Dashboard uid `10001` | `dashboard/Dockerfile` (`USER app`), owner of `/run/gb10-elevate/web.sock` set by `host/elevate-setup.sh` |
 | Account uid range 20000-29999 | `host/sync-accounts.sh`, `host/gb10-users.nft`, `host/gb10-elevated`, the auditd rule `host/gb10-elevate.audit.rules` |
-| `--max-model-len` = OpenClaw context window | `llama-swap.yaml`, `scripts/nemoclaw-setup.sh` (`NEMOCLAW_CONTEXT_WINDOW`), and the live `contextWindow` in the sandbox's `openclaw.json` (`openclaw config patch`; the onboard value only applies to a fresh onboard) |
+| Model context = OpenClaw context window | the context Magnitude runs the model with, `scripts/nemoclaw-setup.sh` (`NEMOCLAW_CONTEXT_WINDOW`, `NEMOCLAW_MODEL`), and the live `contextWindow` in the sandbox's `openclaw.json` |
 | `litellm` group | `users.yml`, the `litellm` OIDC authorization policy and the `/llm` rule in `authelia/configuration.yml`; at most 5 members (LiteLLM's free SSO limit) |
 | MCP listener `172.17.0.1:8443` | Caddyfile, `nemoclaw-setup.sh` (`MCP_URL`, `--trusted-private-host`) |
 | Caddy root CA | `caddy_data` volume → `data/caddy-root.crt` → baked into the sandbox at onboard |

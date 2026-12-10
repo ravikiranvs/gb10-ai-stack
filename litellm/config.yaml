@@ -1,37 +1,15 @@
 model_list:
-  - model_name: qwen3.6-35b
+  # Every model pulled into Magnitude (`magnitude models pull`), under its own name: no entry to add per model. `check_provider_endpoint`
+  # (litellm_settings) makes /v1/models list what Magnitude really has instead of LiteLLM's built-in OpenAI catalogue.
+  - model_name: "*"
     litellm_params:
-      model: openai/qwen3.6-35b
-      api_base: http://model-runner:8000/v1
-      api_key: unused
+      model: openai/*
+      api_base: http://magnitude:10100/inference/v1
+      api_key: os.environ/MAGNITUDE_NETWORK_KEY
       timeout: 900
       stream_timeout: 900
-    model_info:
-      supports_function_calling: true
-      supports_vision: true
 
-  - model_name: agent
-    litellm_params:
-      model: openai/qwen3.6-35b
-      api_base: http://model-runner:8000/v1
-      api_key: unused
-      timeout: 900
-      stream_timeout: 900
-    model_info:
-      supports_function_calling: true
-      supports_vision: true
-
-  # Speech. Whisper runs in model-runner (llama-swap loads it on the first request and unloads it after 5 idle minutes);
-  # Kokoro is its own container on the CPU. `whisper-1` and `tts-1` are aliases for clients that hard-code OpenAI's names.
-  - model_name: whisper
-    litellm_params:
-      model: openai/whisper-large-v3-turbo
-      api_base: http://model-runner:8000/v1
-      api_key: unused
-      timeout: 300
-    model_info:
-      mode: audio_transcription
-
+  # Speech: Kokoro is its own container on the CPU. `tts-1` is an alias for clients that hard-code OpenAI's name.
   - model_name: kokoro
     litellm_params:
       model: openai/kokoro
@@ -51,12 +29,12 @@ litellm_settings:
     user_role: internal_user_viewer     # SSO sign-ins start as viewers; promote admins in the UI
   callbacks: ["prometheus", "otel"]
   request_timeout: 900
+  check_provider_endpoint: true
   drop_params: true
 
 router_settings:
   num_retries: 1
   model_group_alias:
-    whisper-1: whisper
     tts-1: kokoro
 
 general_settings:

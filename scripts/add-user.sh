@@ -54,5 +54,5 @@ echo "  Terminal   a shell on the machine as their own Linux account, no sudo. T
 echo "             (or now: sudo bash host/sync-accounts.sh); until then /term/ refuses the login."
 echo "  Jupyter    Start or stop my server on the Jupyter tile. The first start also creates their LiteLLM key and their storage bucket."
 echo "  Storage    the MinIO console. Their bucket u-$user only exists after the first notebook start, so tell them to start Jupyter once."
-echo "  Speech     whisper and kokoro through LiteLLM, with the key their notebook already has."
+echo "  Speech     kokoro (text to speech) and the Magnitude models through LiteLLM, with the key their notebook already has."
 if [[ "$group" == users* ]]; then echo "  OpenClaw   https://<host>/connect; you approve their browser in the dashboard's Devices card."; fi

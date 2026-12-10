@@ -45,7 +45,7 @@ sandbox_container() { docker ps --format '{{.Names}}' | grep -- "--${SANDBOX}-" 
 cmd_install() {
   # GitHub drops HTTP/2 clones from this host (curl 92 / early EOF), so force HTTP/1.1; retry because it is still flaky.
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.version GIT_CONFIG_VALUE_0=HTTP/1.1
-  export NEMOCLAW_NO_EXPRESS=1            # skip the DGX Spark "managed vLLM" menu: we run our own model
+  export NEMOCLAW_NO_EXPRESS=1            # skip the DGX Spark "managed vLLM" menu: we run our own model (Magnitude)
   export NEMOCLAW_DISABLE_TELEMETRY=1
   for i in 1 2 3; do
     # The installer also tries to onboard and stops on the missing NVIDIA CDI spec; that is fine, `onboard` below runs with --no-gpu.
@@ -72,14 +72,15 @@ cmd_onboard() {
   curl -s -o /dev/null -m 5 http://127.0.0.1:4000/health/liveliness || { echo "LiteLLM is not answering on 127.0.0.1:4000" >&2; exit 1; }
   export NEMOCLAW_PROVIDER=custom                                          # "Other OpenAI-compatible endpoint"
   export NEMOCLAW_ENDPOINT_URL=http://host.openshell.internal:4000/llm/v1  # name is only valid inside the sandbox; onboarding skips probing it
-  export NEMOCLAW_MODEL=agent                                              # LiteLLM alias for qwen3.6-35b
+  : "${NEMOCLAW_MODEL:?set NEMOCLAW_MODEL to a model pulled into Magnitude (its name as LiteLLM /v1/models lists it)}"
+  export NEMOCLAW_MODEL
   export NEMOCLAW_AGENT=openclaw
   export NEMOCLAW_POLICY_TIER=balanced
   export NEMOCLAW_WEB_SEARCH_PROVIDER=none
   export NEMOCLAW_SANDBOX_GPU=0
   export NEMOCLAW_INFERENCE_INPUTS=text,image   # build-time: the agent model accepts images
   export NEMOCLAW_REASONING=true                # build-time
-  export NEMOCLAW_CONTEXT_WINDOW=262144         # build-time: keep equal to --max-model-len in model-runner/llama-swap.yaml
+  export NEMOCLAW_CONTEXT_WINDOW="${NEMOCLAW_CONTEXT_WINDOW:-131072}"   # build-time: keep equal to the context Magnitude runs the model with
   export NEMOCLAW_TRUSTED_PRIVATE_HOSTS=host.openshell.internal
   export NEMOCLAW_DISABLE_TELEMETRY=1
   export NEMOCLAW_CORPORATE_CA_BUNDLE="$CA_FILE"  # build-time: only a fresh onboard applies it; `rebuild` ignores it

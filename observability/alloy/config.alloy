@@ -1,4 +1,4 @@
-// ── OTLP in: OpenClaw (via docker0 :4318), LiteLLM, vLLM ──
+// ── OTLP in: OpenClaw (via docker0 :4318), LiteLLM ──
 otelcol.receiver.otlp "default" {
   grpc {
     endpoint = "0.0.0.0:4317"

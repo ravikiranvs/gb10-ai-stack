@@ -2,9 +2,9 @@
 
 A self-hosted AI agent stack for one NVIDIA GB10 (DGX Spark class, arm64, Ubuntu 24.04). Everything is Docker Compose except NemoClaw, a host CLI that creates the OpenShell sandbox the OpenClaw agent runs in.
 
-- **Agent model:** Qwen3.6-35B-A3B (NVFP4) on vLLM, behind llama-swap and LiteLLM (OpenAI API, virtual keys, MCP gateway).
+- **Language models:** [Magnitude](https://github.com/magnitudedev/magnitude) (GGUF models spread over GPU, RAM and SSD) behind LiteLLM (OpenAI API, virtual keys, MCP gateway). Every model you pull is reachable through LiteLLM under its own name.
 - **Images:** FLUX schnell on ComfyUI, exposed to the agent as an MCP tool.
-- **Speech:** Whisper large-v3-turbo (vLLM, loaded on demand) and Kokoro (CPU), on the same LiteLLM endpoint.
+- **Speech:** Kokoro text to speech (CPU), on the same LiteLLM endpoint. There is no speech-to-text since the move away from vLLM.
 - **Agent:** OpenClaw in a NemoClaw/OpenShell sandbox.
 - **Notebooks and storage:** JupyterHub with one GPU JupyterLab container per person (own LiteLLM and S3 keys), MinIO buckets per person plus `shared`.
 - **Terminal:** a browser shell on the machine itself, one unprivileged Linux account per person; admins can take time-boxed, recorded sudo from the dashboard.
@@ -38,26 +38,28 @@ docker run --rm -it authelia/authelia:4.39.28 authelia crypto hash generate argo
 $EDITOR authelia/users.yml                   # your login, e-mail, group `admins`, the hash
 ```
 
-**2. Model weights** (neither model is gated)
+**2. Image model weights** (not gated; language models are pulled into Magnitude in step 3)
 ```bash
-docker compose build model-runner
-docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e HF_HOME=/models/hf -v /srv/models/hf:/models/hf \
-  --entrypoint hf ai-stack-model-runner download nvidia/Qwen3.6-35B-A3B-NVFP4
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e HF_HOME=/tmp/hf -v /srv/models/comfy:/models/comfy \
-  --entrypoint hf ai-stack-model-runner download Comfy-Org/flux1-schnell flux1-schnell-fp8.safetensors --local-dir /models/comfy/checkpoints
+  python:3.12-slim sh -c 'pip install -q huggingface_hub && hf download Comfy-Org/flux1-schnell flux1-schnell-fp8.safetensors --local-dir /models/comfy/checkpoints'
 rm -rf /srv/models/comfy/checkpoints/.cache
-docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e HF_HOME=/models/hf -v /srv/models/hf:/models/hf \
-  --entrypoint hf ai-stack-model-runner download openai/whisper-large-v3-turbo   # optional: otherwise the first transcription downloads it
 ```
 
 **3. Start the stack**
 ```bash
-docker compose up -d --build authelia litellm-db litellm model-runner comfyui comfy-mcp
+docker compose up -d --build authelia litellm-db magnitude litellm comfyui comfy-mcp
 bash scripts/create-litellm-keys.sh          # → secrets/litellm_keys.json: openclaw-sandbox, laptop, scripts
 docker compose up -d --build alloy prometheus loki tempo grafana node-exporter cadvisor gpu-exporter docker-socket-proxy ops-bridge caddy admin-dashboard portainer jupyterhub kokoro minio minio-mc ttyd
 docker compose --profile images build notebook-image   # the per-user JupyterLab image (about 38 GB, mostly NVIDIA's PyTorch base); the Hub starts people's containers from it
 ```
-`model-runner` loads the agent model at start: about 6 minutes the first time, 3 to 4 after. Ready when `docker compose exec -T model-runner curl -s localhost:8000/running` shows `"state":"ready"`. **Do not generate images while it loads** (vLLM sizes its cache from free memory; FLUX loading at the same time makes it fail).
+**Models.** Magnitude starts empty. Pull what you want to serve, then check LiteLLM sees it:
+```bash
+docker compose exec magnitude magnitude hardware
+docker compose exec magnitude magnitude models recommend --limit 5
+docker compose exec magnitude magnitude models pull "<MODEL_ID>"
+curl -s -H "Authorization: Bearer $(python3 -c 'import json;print(json.load(open("secrets/litellm_keys.json"))[1]["key"])')" http://127.0.0.1:4000/llm/v1/models   # key layout: see the file; any key with "*" works
+```
+Clients call LiteLLM (`/llm/v1`) with the model's own name as `model`; nothing to add to `litellm/config.yaml`. Magnitude's web app is published on `127.0.0.1:10100` only (it cannot sit under a Caddy path); use `ssh -L 10100:127.0.0.1:10100 <host>`. The network key is in `secrets/magnitude.env`. **Do not generate images while a model loads** (the memory a model gets is sized from what is free).
 
 **4. Go public and sign in**
 ```bash
@@ -119,7 +121,7 @@ Then `/term/` opens a shell as your own account (created within 5 minutes of the
 | Terminal (host shell) | `/term/` (admins and users, Authelia with two-factor) opens a terminal in the browser on **the machine itself**, as the person's own Linux account with no sudo or docker access (admins: see *Temporary sudo*). **The stack side and the host side (`sudo bash host/setup.sh`, see `host/README.md`) are installed.** ttyd listens on a Unix socket (`data/ttyd/run`) and trusts the `Remote-User` header, which only Caddy can set (it removes any copy the client sent); with no header it refuses the connection. For each browser connection `ttyd/gb10-shell` signs a one-minute SSH certificate for that person with `secrets/ssh_ca` and logs in to a dedicated `sshd` on `172.17.0.1:2222` (certificates only, `AllowGroups gb10-users`, no forwarding), as a plain login shell. **The session ends when you type `exit` (or press Ctrl+D) or close the browser tab:** bash hangs up its background jobs both ways (`huponexit`); only jobs started with `nohup` or `setsid`, or inside a `tmux` you start yourself, keep running. After `exit` the page waits for Enter before opening a new shell (it does not restart by itself). **Shift+Enter inserts a new line in Claude Code** (a browser terminal cannot tell it from Enter, so `ttyd/shift-enter.js`, added to ttyd's page, sends a backslash plus Enter, Claude Code's "new line" shortcut; in bash that is a line continuation). Accounts are created from Authelia's `users.yml` every 5 minutes (names that already exist on the machine are skipped, removed people keep their files), with limits of 16G memory / 1024 tasks / 400% CPU each, and the GPU open. **Without the per-user network block (`host/gb10-users.nft`, installed by the script) a shell on this machine can forge `Remote-User` and reach the dashboard, ComfyUI and Portainer.** Disable an account by removing it from `gb10-users`, not with `passwd -l` (a locked account can still log in with a certificate). ttyd's limit of 20 connections is shared by everyone |
 | Temporary sudo | Admins only, after `host/elevate-setup.sh`: dashboard → *Temporary sudo* tab, a reason (5-200 characters) and 5/15/30/60 minutes; then `sudo` works in that admin's `/term/` session. **End now** or `gb10-elevate drop` ends it early; `gb10-elevate status` shows whether you are elevated. When it ends the grant file is removed and that login's root processes are killed. Every grant and every sudo session is recorded for 30 days (grant log, sudo I/O recordings, auditd); the tab lists them and offers downloads. Root can remove its own traces, so this is a record, not a guarantee. Details in `host/README.md` |
 | Storage | Everyone signed in: `/s3/` (dashboard tile "Storage"), the MinIO console with Authelia SSO. The group names the policy: `users` see only their own bucket `u-<username>` and `shared` (everyone reads `shared`; each person writes only under `shared/<username>/`, so ownership stays clear); `admins` see and manage everything, which is also how you see who owns what. Each bucket has a 50 GiB hard quota (`actions.yaml`, `s3.provision`). The S3 API is reachable only from the `notebooks` network. This is the **pgsty community fork** of MinIO: upstream's open-source edition is archived and its images are gone, so the tags are pinned (`MINIO_IMAGE`, `MC_IMAGE`) and security fixes depend on that fork. Break-glass: with SSO on the console offers only the Authelia button, so use the root account `S3ROOT` (password in `secrets/minio.env`) through `docker compose exec minio-mc mc ...`. Back up `minio_data` |
-| Speech | Same endpoint and keys: `POST /llm/v1/audio/transcriptions` (model `whisper`, alias `whisper-1`) and `POST /llm/v1/audio/speech` (model `kokoro`, alias `tts-1`, voices such as `af_heart`). Whisper runs in `model-runner`: it loads on the first request (about 75 s) and unloads after 5 idle minutes, so the dashboard shows it as idle most of the time. Kokoro is its own CPU container, always on. Keys restricted to named `models` need `whisper` / `kokoro` added |
+| Speech | Same endpoint and keys: `POST /llm/v1/audio/speech` (model `kokoro`, alias `tts-1`, voices such as `af_heart`). Speech-to-text is not offered. |
 | Read an Authelia link without SMTP | `docker compose exec authelia cat /data/notification.txt` |
 | Everything off the internet | `tailscale funnel --https=443 off` |
 
@@ -130,8 +132,6 @@ Then `/term/` opens a shell as your own account (created within 5 minutes of the
 - **OpenClaw needs its own gateway token** on top of Authelia (NemoClaw rewrites it at every start, so single sign-on is impossible). `/connect` hands it to signed-in users; the token is shared, control is by Authelia group and the device list. The Control UI strips `#token=` from the address bar after reading it: normal.
 - **Re-onboarding the sandbox** (needed to change image input, reasoning, context window or the CA) resets OpenClaw config, MCP registration, the gateway token and the device list. Re-run `mcp`, `config`, `notes`; everyone reconnects via `/connect`.
 - **Never set OpenClaw `gateway.auth` to `trusted-proxy`.** The sandbox container then exits at start.
-- **Whisper needs two vLLM flags on the GB10.** FlashAttention 2 has no `sm_121` kernels, so `llama-swap.yaml` pins `--attention-backend TRITON_ATTN --mm-encoder-attn-backend TORCH_SDPA`; without them it dies at start with `No device code available for GPU ISA 121`. Its `groups` entry (Qwen `persistent`, Whisper in its own group) is what stops a transcription from evicting Qwen.
-- **Reloading the model** (editing `model-runner/llama-swap.yaml`, restarting `model-runner`) takes 3 to 4 minutes; chat and image calls wait or fail meanwhile.
 - **`DOCKER_BRIDGE_IP` must equal the `openshell-docker` gateway.** `nemoclaw-setup.sh` warns when it does not.
 - **GitHub drops HTTP/2 clones from this host**: `nemoclaw-setup.sh install` forces HTTP/1.1 and retries.
 - Secrets, `.env`, `authelia/users.yml` and `data/` are git-ignored. Nothing prints secret values.
@@ -151,13 +151,12 @@ Then `/term/` opens a shell as your own account (created within 5 minutes of the
 | Grafana / LiteLLM / Portainer sign-in fails with `invalid_client` | `docker compose logs authelia` names the mismatch: the client secret (`secrets/*_oidc_secret` must be readable by the app) or `token_endpoint_auth_method`. After editing `authelia/configuration.yml`, `docker compose restart authelia` |
 | Portainer: "No valid Portainer License found" | Non-admins cannot sign in until the license is entered (see step 6) |
 | LiteLLM UI refuses a signed-in `users` account | Only `admins` and the `litellm` group (5 seats) may use it: `add-user.sh <login> <email> users,litellm` for new accounts |
-| Edited `llama-swap.yaml` (or `Caddyfile`) but nothing changed | Single-file bind mounts keep the old file when an editor or `sed -i` replaces it: `docker compose up -d --force-recreate model-runner`, or `docker compose restart caddy` (Caddy's admin API is off) |
+| Edited `Caddyfile` (or another single-file mount) but nothing changed | Single-file bind mounts keep the old file when an editor or `sed -i` replaces it: `docker compose up -d --force-recreate caddy`, or `docker compose restart caddy` (Caddy's admin API is off) |
 | *Temporary sudo* tab says the service is unreachable | `systemctl status gb10-elevated`; `ls -l /run/gb10-elevate/web.sock` (owner uid 10001); the dashboard must have been (re)created after `elevate-setup.sh` ran: `docker compose up -d --force-recreate admin-dashboard` |
-| `vLLM: No available memory for the cache blocks` | ComfyUI loaded FLUX during start-up: free it (dashboard → *Free*) and restart `model-runner` |
 
 ## Layout
 
 ```text
 compose.yaml  .env.example  scripts/  secrets/ data/ (git-ignored)
-branding/  caddy/  authelia/  litellm/  model-runner/  comfyui/  comfy-mcp/  jupyter/  jupyterhub/  minio/  ttyd/  host/  dashboard/  ops-bridge/  openclaw/  observability/
+branding/  caddy/  authelia/  litellm/  comfyui/  comfy-mcp/  jupyter/  jupyterhub/  minio/  ttyd/  host/  dashboard/  ops-bridge/  openclaw/  observability/
 ```
