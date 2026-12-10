@@ -22,11 +22,11 @@ MCP_SERVERS="$(curl -fsS "$API/v1/mcp/server" -H "Authorization: Bearer $MASTER"
 
 {
   echo "["
-  create '{"key_alias":"openclaw-sandbox","models":["agent","qwen3.6-35b"],"rpm_limit":60,"object_permission":{"mcp_servers":'"$MCP_SERVERS"'}}'
+  create '{"key_alias":"openclaw-sandbox","models":["*"],"rpm_limit":60,"object_permission":{"mcp_servers":'"$MCP_SERVERS"'}}'
   echo ","
   create '{"key_alias":"laptop","rpm_limit":30,"max_budget":50,"budget_duration":"30d"}'
   echo ","
-  create '{"key_alias":"scripts","models":["agent"],"rpm_limit":10}'
+  create '{"key_alias":"scripts","models":["*"],"rpm_limit":10}'
   echo "]"
 } > "$OUT"
 

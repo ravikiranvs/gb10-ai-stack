@@ -177,7 +177,7 @@ actions:
       - |
         import json, os, sys, urllib.request, urllib.error
         user, key = sys.argv[1], sys.argv[2]
-        body = {"key": key, "key_alias": "nb-" + user, "models": ["agent", "whisper", "kokoro", "whisper-1", "tts-1"],
+        body = {"key": key, "key_alias": "nb-" + user, "models": ["*", "kokoro", "tts-1"],
                 "rpm_limit": 10, "metadata": {"managed_by": "jupyterhub", "user": user}}
         def call(path):
             req = urllib.request.Request("http://127.0.0.1:4000/llm" + path, method="POST", data=json.dumps(body).encode(),

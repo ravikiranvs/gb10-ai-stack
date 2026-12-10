@@ -70,7 +70,7 @@ volumes:
   grafana_data: {}
   alloy_data: {}
   textfile: {}
-  vllm_cache: {}
+  magnitude_data: {}                       # downloaded models and Magnitude settings: include in backups
   caddy_data: {}                           # Caddy's local CA and certificates for the sandbox MCP listener
   portainer_data: {}                       # Portainer database, license and settings: include in backups
   jupyterhub_data: {}                      # JupyterHub database and cookie secret: include in backups
@@ -141,7 +141,9 @@ services:
       - "127.0.0.1:4000:4000"
       - "${DOCKER_BRIDGE_IP}:4000:4000"    # reachable from OpenShell sandboxes as host.openshell.internal
     command: ["--config", "/app/config.yaml", "--port", "4000"]
-    env_file: ./secrets/litellm.env        # LITELLM_MASTER_KEY, DATABASE_URL (created by scripts/init-secrets.sh)
+    env_file:
+      - ./secrets/litellm.env              # LITELLM_MASTER_KEY, DATABASE_URL (created by scripts/init-secrets.sh)
+      - ./secrets/magnitude.env            # MAGNITUDE_NETWORK_KEY, the api_key toward Magnitude
     environment:
       SERVER_ROOT_PATH: /llm
       UI_LOGO_PATH: https://${PUBLIC_HOST}/brand/logo.png   # served by Caddy's /brand route
@@ -168,30 +170,20 @@ services:
         condition: service_healthy
 
   # ─────────────────────────── Models ───────────────────────────
-  model-runner:
+  # Magnitude (magnitudedev/magnitude): inference engine for GGUF models, spread over GPU, RAM and SSD. One image for CPU, CUDA and Vulkan.
+  # OpenAI-compatible API at /inference/v1 (bearer = the network key); LiteLLM is its only API client. Models are pulled by hand:
+  #   docker compose exec magnitude magnitude models pull "<id>"       (see README, "Models")
+  # Its web app has no base-path setting (absolute /assets, /rpc, /auth/session), so it cannot sit under a Caddy path prefix: it is
+  # published on loopback only (127.0.0.1:10100); reach it with an SSH tunnel.
+  magnitude:
     <<: *gpu
-    build:
-      context: ./model-runner
-      args:
-        VLLM_IMAGE: ${VLLM_IMAGE}
-        LLAMA_SWAP_VERSION: ${LLAMA_SWAP_VERSION}
+    image: ${MAGNITUDE_IMAGE}
     restart: unless-stopped
-    networks: [ai, obs]
-    ipc: host
-    secrets: [hf_token]
-    environment:
-      HF_TOKEN_PATH: /run/secrets/hf_token
-      HF_HOME: /models/hf
-      OTEL_EXPORTER_OTLP_TRACES_INSECURE: "true"
-      # Keep the compile and JIT caches across container re-creation (cuts a cold start from about 330 s to about 200 s):
-      XDG_CACHE_HOME: /cache                # vLLM torch.compile cache + FlashInfer autotune (/cache/vllm)
-      TRITON_CACHE_DIR: /cache/triton
-      CUDA_CACHE_PATH: /cache/cuda          # the driver JIT-compiles PTX for sm_121 on first use; default cache is lost with the container
-      CUDA_CACHE_MAXSIZE: "4294967296"      # 4 GiB (the default 256 MiB would evict)
+    networks: [ai]
+    ports: ["127.0.0.1:10100:10100"]
+    env_file: ./secrets/magnitude.env      # MAGNITUDE_NETWORK_KEY (created by scripts/init-secrets.sh)
     volumes:
-      - ${MODELS_DIR}/hf:/models/hf
-      - vllm_cache:/cache
-      - ./model-runner/llama-swap.yaml:/config/config.yaml:ro
+      - magnitude_data:/data                # models, config.json, logs (runs as uid 1000): include in backups
 
   comfyui:
     <<: *gpu
@@ -396,7 +388,6 @@ services:
     networks: [ai, obs]
     ports: ["127.0.0.1:9000:9000"]
     environment:
-      LLAMA_SWAP_URL: http://model-runner:8000
       COMFY_URL: http://comfyui:8188
       COMFY_WORKFLOW: /app/workflows/flux-schnell-api.json
       COMFY_IDLE_MINUTES: ${COMFY_IDLE_MINUTES}

@@ -102,6 +102,11 @@ if [[ ! -s "$SECRETS/minio.env" ]]; then
   echo "created  secrets/minio.env"
 fi
 
+if [[ ! -s "$SECRETS/magnitude.env" ]]; then
+  echo "MAGNITUDE_NETWORK_KEY=$(openssl rand -hex 24)" > "$SECRETS/magnitude.env"      # 16-512 printable chars, no spaces
+  echo "created  secrets/magnitude.env"
+fi
+
 grep -q '^GENERIC_CLIENT_SECRET=' "$SECRETS/litellm.env" || { echo "GENERIC_CLIENT_SECRET=$(cat "$SECRETS/litellm_oidc_secret")" >> "$SECRETS/litellm.env"; echo "updated  secrets/litellm.env (OIDC client secret)"; }
 
 [[ -f "$ROOT/.env" ]] || { cp "$ROOT/.env.example" "$ROOT/.env"; echo "created  .env (edit it)"; }

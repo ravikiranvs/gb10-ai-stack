@@ -73,45 +73,6 @@
         "legendFormat": "{{name}}" }]
     },
     {
-      "id": 9, "type": "row", "title": "Models", "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 15 }
-    },
-    {
-      "id": 10, "type": "state-timeline", "title": "Model up (scale-to-zero)",
-      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 16 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": {
-        "mappings": [{ "type": "value", "options": {
-          "0": { "text": "stopped", "color": "#6b7280" }, "1": { "text": "up", "color": "green" } } }] } },
-      "targets": [{ "refId": "A", "expr": "up{job=~\"vllm-.*\"}", "legendFormat": "{{model}}" }]
-    },
-    {
-      "id": 11, "type": "timeseries", "title": "vLLM requests running / waiting",
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 22 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
-        { "refId": "A", "expr": "vllm:num_requests_running", "legendFormat": "running · {{model_name}}" },
-        { "refId": "B", "expr": "vllm:num_requests_waiting", "legendFormat": "waiting · {{model_name}}" }
-      ]
-    },
-    {
-      "id": 12, "type": "timeseries", "title": "vLLM time to first token (p95)",
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 22 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "s" } },
-      "targets": [{ "refId": "A",
-        "expr": "histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:time_to_first_token_seconds_bucket[5m])))",
-        "legendFormat": "{{model_name}}" }]
-    },
-    {
-      "id": 13, "type": "timeseries", "title": "vLLM generation tokens/s",
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 22 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A",
-        "expr": "sum by (model_name) (rate(vllm:generation_tokens_total[1m]))",
-        "legendFormat": "{{model_name}}" }]
-    },
-    {
       "id": 14, "type": "row", "title": "Gateway · LiteLLM", "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 30 }
     },
