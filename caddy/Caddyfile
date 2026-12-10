@@ -32,11 +32,16 @@ http://:9080 {
 		-Server
 	}
 
-	# Magnitude web app (admins). The app has no base-path setting: it loads /assets and /favicon.svg, calls /rpc and /auth/session, and keeps its
-	# own pages at /, /models, /connections, /usage and /settings (a pathname router). So besides the entry point /magnitude/ it needs these root
-	# paths, all behind Authelia (admins) and listed in the Authelia access rules. /auth/session is matched before the /auth* portal below.
-	# Landing on /magnitude/ makes the app move itself to /; a reload there goes back to the dashboard, so always enter through /magnitude/.
-	@magnitude path /assets/* /favicon.svg /health /rpc /rpc/* /auth/session /auth/session/* /models /connections /usage /settings
+	# Magnitude web app (admins). The app has no base-path setting: it loads /assets and /favicon.svg, calls /health, /rpc and /auth/session, and
+	# keeps its own pages at /, /models, /connections, /usage and /settings (a pathname router). So besides the entry point /magnitude/ it needs
+	# these root paths. /auth/session is matched before the /auth* portal below. Landing on /magnitude/ makes the app move itself to /; a reload
+	# there goes back to the dashboard, so always enter through /magnitude/.
+	# Authelia gates the entry, the pages and the sign-in (/auth/session): nobody gets Magnitude's session cookie without passing it. The app's
+	# own traffic (/rpc, about 2 requests a second while it is open, /health, static files) skips forward_auth: every request waiting on Authelia
+	# timed out under that load (dial 127.0.0.1:9091 i/o timeout -> 502), which made the app flap between "Reconnecting" and ready. /rpc is
+	# protected by Magnitude's session cookie (401 without it); /health and the static files carry nothing private.
+	@magnitude_pages path /favicon.svg /auth/session /auth/session/* /models /connections /usage /settings
+	@magnitude_api path /assets/* /health /rpc /rpc/*
 	redir /magnitude /magnitude/
 	handle /magnitude/* {
 		route {
@@ -47,8 +52,13 @@ http://:9080 {
 			}
 		}
 	}
-	handle @magnitude {
+	handle @magnitude_pages {
 		import authelia
+		reverse_proxy 127.0.0.1:10100 {
+			import stream
+		}
+	}
+	handle @magnitude_api {
 		reverse_proxy 127.0.0.1:10100 {
 			import stream
 		}
