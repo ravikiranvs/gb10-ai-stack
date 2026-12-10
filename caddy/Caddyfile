@@ -36,7 +36,7 @@ http://:9080 {
 	# own pages at /, /models, /connections, /usage and /settings (a pathname router). So besides the entry point /magnitude/ it needs these root
 	# paths, all behind Authelia (admins) and listed in the Authelia access rules. /auth/session is matched before the /auth* portal below.
 	# Landing on /magnitude/ makes the app move itself to /; a reload there goes back to the dashboard, so always enter through /magnitude/.
-	@magnitude path /assets/* /favicon.svg /rpc /rpc/* /auth/session /auth/session/* /models /connections /usage /settings
+	@magnitude path /assets/* /favicon.svg /health /rpc /rpc/* /auth/session /auth/session/* /models /connections /usage /settings
 	redir /magnitude /magnitude/
 	handle /magnitude/* {
 		route {

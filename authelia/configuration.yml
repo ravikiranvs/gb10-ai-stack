@@ -61,6 +61,7 @@ access_control:
         - '^/magnitude([/?].*)?$'      # Magnitude web app; it also uses these root paths (see caddy/Caddyfile)
         - '^/assets/.*$'
         - '^/favicon\.svg$'
+        - '^/health$'
         - '^/rpc([/?].*)?$'
         - '^/auth/session([/?].*)?$'
         - '^/(models|connections|usage|settings)([/?].*)?$'

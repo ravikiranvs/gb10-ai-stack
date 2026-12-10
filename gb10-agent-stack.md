@@ -69,7 +69,7 @@ Networks: `ai` (apps), `obs` (telemetry), `notebooks` (JupyterHub, the notebook 
 | `/s3/*` | MinIO console `127.0.0.1:9001` (OIDC, no `forward_auth`) | admins, users (the group names the MinIO policy) |
 | `/term/*` | ttyd on a Unix socket (`data/ttyd/run`), `Remote-User` set by Caddy | admins, users |
 | `/comfy/*` | ComfyUI | admins |
-| `/magnitude/` and `/assets/*`, `/favicon.svg`, `/rpc`, `/auth/session`, `/models`, `/connections`, `/usage`, `/settings` | Magnitude web app (`127.0.0.1:10100`); root paths because the app cannot be moved under a prefix | admins |
+| `/magnitude/` and `/assets/*`, `/favicon.svg`, `/health`, `/rpc`, `/auth/session`, `/models`, `/connections`, `/usage`, `/settings` | Magnitude web app (`127.0.0.1:10100`); root paths because the app cannot be moved under a prefix | admins |
 | `/brand/*`, `/favicon.ico`, `/get_favicon` | static files from `branding/` (public: login pages and Portainer's logo URL load them) | anyone |
 | anything else, and the old `/admin` | redirect to `/home/` | |
 
