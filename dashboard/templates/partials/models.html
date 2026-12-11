@@ -1,15 +1,9 @@
 <div class="card">
   <h2>Models</h2>
-  {% set llm_ready = (s.llms or []) | selectattr('state', 'equalto', 'ready') | list %}
-  {% set llm_first = (llm_ready[0] if llm_ready else ((s.llms or [])[0] if s.llms else none)) %}
   <div class="apibox">
     <div><small>API base URL (OpenAI-compatible)</small><br>
       <code>{{ s.api_base }}</code> <button class="copy" data-copy="{{ s.api_base }}">copy</button></div>
-    {% if llm_first %}
-    <div><small>Example call with <b>{{ llm_first.name }}</b>: a LiteLLM key in <code>$LITELLM_KEY</code></small>
-      <button class="copy" data-copy='curl {{ s.api_base }}/chat/completions -H "Authorization: Bearer $LITELLM_KEY" -H "Content-Type: application/json" -d &apos;{"model": "{{ llm_first.id }}", "max_tokens": 1000, "messages": [{"role": "user", "content": "Hello"}]}&apos;'>copy curl</button></div>
-    {% endif %}
-    <div><small>Pass a model's id as <code>model</code>. Reasoning models need <code>max_tokens</code> of 1000 or more, or the answer never starts. A model that is <b>unloaded</b> is loaded by its first request, which can take minutes.</small></div>
+    <div><small>Pass a model's id as <code>model</code> (<b>copy curl</b> on a row builds the call; put a LiteLLM key in <code>$LITELLM_KEY</code>). Reasoning models need <code>max_tokens</code> of 1000 or more, or the answer never starts. A model that is <b>unloaded</b> is loaded by its first request, which can take minutes.</small></div>
   </div>
   <table>
     <thead><tr><th>Model</th><th>Use as</th><th>State</th><th>Idle</th><th></th></tr></thead>
@@ -27,7 +21,8 @@
         <td>{{ m.name }}{% if m.variant %} <small>· {{ m.variant }}</small>{% endif %}<br>
           <small>{{ [m.size, (m.context ~ ' context') if m.context else '', ('~' ~ m.tps ~ ' tok/s' ~ (' (streams from SSD)' if m.streamed else '')) if m.tps else '',
                      m.developer, (m.intelligence ~ '% intelligence') if m.intelligence else ''] | select | join(' · ') }}</small></td>
-        <td><button class="copy" data-copy="{{ m.id }}">copy id</button><br><small style="word-break:break-all">{{ m.id }}</small></td>
+        <td><button class="copy" data-copy="{{ m.id }}">copy id</button>
+          <button class="copy" data-copy='curl {{ s.api_base }}/chat/completions -H "Authorization: Bearer $LITELLM_KEY" -H "Content-Type: application/json" -d &apos;{"model": "{{ m.id }}", "max_tokens": 1000, "messages": [{"role": "user", "content": "Hello"}]}&apos;'>copy curl</button><br><small style="word-break:break-all">{{ m.id }}</small></td>
         <td><span class="pill {{ 'ok-p' if up else ('warn-p' if mid else '') }}"><span class="dot {{ 'ok' if up else ('warn' if mid else '') }}"></span>{{ m.state }}</span></td>
         <td>—</td>
         <td></td>
