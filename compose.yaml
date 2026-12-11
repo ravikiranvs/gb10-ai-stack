@@ -191,6 +191,8 @@ services:
       args:
         BASE_IMAGE: ${PYTORCH_IMAGE}
         COMFYUI_REF: ${COMFYUI_REF}
+    # --bf16-text-enc: ComfyUI otherwise casts text encoders to fp16, even bf16 ones (Qwen-Image-2.1's qwen3vl_8b)
+    command: ["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--disable-auto-launch", "--bf16-text-enc"]
     restart: unless-stopped
     networks: [ai]
     ports: ["127.0.0.1:8188:8188"]
