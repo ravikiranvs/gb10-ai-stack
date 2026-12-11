@@ -1,4 +1,16 @@
 model_list:
+  # Short name for the model OpenClaw uses (its Magnitude id is long). Change the id here when the agent model changes.
+  - model_name: qwen4
+    litellm_params:
+      model: openai/hf:magnitudedev/Qwen4-35B-A3B-GGUF/NVFP4/Qwen4-35B-A3B-NVFP4-00001-of-00002.gguf
+      api_base: http://magnitude:10100/inference/v1
+      api_key: os.environ/MAGNITUDE_NETWORK_KEY
+      timeout: 900
+      stream_timeout: 900
+    model_info:
+      supports_function_calling: true
+      supports_vision: true
+
   # Every model pulled into Magnitude (`magnitude models pull`), under its own name: no entry to add per model. `check_provider_endpoint`
   # (litellm_settings) makes /v1/models list what Magnitude really has instead of LiteLLM's built-in OpenAI catalogue.
   - model_name: "*"
