@@ -52,14 +52,23 @@ bash scripts/create-litellm-keys.sh          # → secrets/litellm_keys.json: op
 docker compose up -d --build alloy prometheus loki tempo grafana node-exporter cadvisor gpu-exporter docker-socket-proxy ops-bridge caddy admin-dashboard portainer jupyterhub kokoro minio minio-mc ttyd
 docker compose --profile images build notebook-image   # the per-user JupyterLab image (about 38 GB, mostly NVIDIA's PyTorch base); the Hub starts people's containers from it
 ```
-**Models.** Magnitude starts empty. Pull what you want to serve, then check LiteLLM sees it:
+**Models.** Magnitude starts empty. Pull what you want to serve (or use its web app at `/magnitude/`, admins only, also a dashboard tile), then check LiteLLM:
 ```bash
 docker compose exec magnitude magnitude hardware
 docker compose exec magnitude magnitude models recommend --limit 5
 docker compose exec magnitude magnitude models pull "<MODEL_ID>"
-curl -s -H "Authorization: Bearer $(python3 -c 'import json;print(json.load(open("secrets/litellm_keys.json"))[1]["key"])')" http://127.0.0.1:4000/llm/v1/models   # key layout: see the file; any key with "*" works
+docker compose exec magnitude magnitude models list          # state, size, context, speed estimate, model id
 ```
-Clients call LiteLLM (`/llm/v1`) with the model's own name as `model`; nothing to add to `litellm/config.yaml`. Magnitude's web app (admins) is at `/magnitude/`, also on the dashboard; enter through that address, not a reload of `/`. The network key it asks for is in `secrets/magnitude.env`. **Do not generate images while a model loads** (the memory a model gets is sized from what is free).
+Clients call LiteLLM (`/llm/v1`) with a model's id as `model` (the long `hf:...gguf` string): the `*` route in `litellm/config.yaml` forwards any name to Magnitude, so nothing needs adding per model. The dashboard's *Models* tab lists every installed model with **copy id** and **copy curl** buttons. A model that is *unloaded* is loaded by its first request, which can take minutes. It is a reasoning model: use `max_tokens` of 1000 or more, or `reasoning_effort` `none` for a direct answer. Short names are LiteLLM entries: `qwen4` (the agent model) is one. Magnitude's web app asks for the network key in `secrets/magnitude.env`. Enter through `/magnitude/` (the app rewrites its address to `/`, so reloading there lands on the dashboard); it needs a few root paths too (see `gb10-agent-stack.md`, section 2). **Do not generate images while a model loads** (the memory a model gets is sized from what is free).
+
+**Switching the OpenClaw model.** LiteLLM must know the name and allow it for the `openclaw-sandbox` key (its model list is `*`). Then, on the host:
+```bash
+nemoclaw inference set --provider compatible-endpoint --model <litellm-name> --sandbox nemoclaw-assistant --no-verify   # verification cannot pass: host.openshell.internal only resolves inside the sandbox
+# the new model entry has no context window; set it and drop the old entry (patch built from the live openclaw.json):
+docker exec -i -u sandbox -e HOME=/sandbox <sandbox container> openclaw config patch --stdin --replace-path models.providers.inference.models < patch.json
+nemoclaw nemoclaw-assistant agent --agent main -m "Reply with exactly the word: pong"
+```
+Thinking is shown because `agents.defaults.thinkingDefault` is `low` and the model entry sends `reasoning_effort` (see `openclaw/openclaw.patch.json5`); `/think` changes it per session.
 
 **4. Go public and sign in**
 ```bash
@@ -151,6 +160,8 @@ Then `/term/` opens a shell as your own account (created within 5 minutes of the
 | Grafana / LiteLLM / Portainer sign-in fails with `invalid_client` | `docker compose logs authelia` names the mismatch: the client secret (`secrets/*_oidc_secret` must be readable by the app) or `token_endpoint_auth_method`. After editing `authelia/configuration.yml`, `docker compose restart authelia` |
 | Portainer: "No valid Portainer License found" | Non-admins cannot sign in until the license is entered (see step 6) |
 | LiteLLM UI refuses a signed-in `users` account | Only `admins` and the `litellm` group (5 seats) may use it: `add-user.sh <login> <email> users,litellm` for new accounts |
+| Magnitude web app says "Reconnecting to Magnitude" | `docker compose logs --since 10m caddy \| grep -c '"status":502'`: 502s on `/rpc` meant Authelia timing out, so `/rpc`, `/health` and `/assets` skip `forward_auth` (Caddyfile). Magnitude itself: `docker compose ps magnitude`, `magnitude hardware` |
+| A call to an old name (`agent`, `qwen3.6-35b`, `whisper`) fails | Those models are gone. Use a Magnitude model id or `qwen4`; keys made earlier may still list the old names: `/key/update` with models `["*"]` (notebook keys are fixed at the next server start) |
 | Edited `Caddyfile` (or another single-file mount) but nothing changed | Single-file bind mounts keep the old file when an editor or `sed -i` replaces it: `docker compose up -d --force-recreate caddy`, or `docker compose restart caddy` (Caddy's admin API is off) |
 | *Temporary sudo* tab says the service is unreachable | `systemctl status gb10-elevated`; `ls -l /run/gb10-elevate/web.sock` (owner uid 10001); the dashboard must have been (re)created after `elevate-setup.sh` ran: `docker compose up -d --force-recreate admin-dashboard` |
 

@@ -22,7 +22,14 @@ Planned work that is not part of the current setup. Things still to check are in
 - [ ] **Pin the floating base images** (`ubuntu:24.04`, `python:3.12-slim`).
 - [ ] **Image output cleanup.** `data/comfy-output` grows without bound and holds root-owned files.
 - [ ] **Ship the sudo audit off the machine.** Root can erase the grant log and recordings; forwarding them (or the auditd stream) somewhere root on this host cannot reach would make the record tamper-evident.
-- [ ] **Alerts.** None are provisioned. Candidates: GPU temperature, memory headroom, agent model down, gpu-exporter stale, LiteLLM 5xx rate.
+- [ ] **Alerts.** None are provisioned. Candidates: GPU temperature, memory headroom, Magnitude or the loaded model down, gpu-exporter stale, LiteLLM 5xx rate.
+
+- [ ] **Memory cap for Magnitude.** `magnitude` has none: a large model (Qwen3.8 Flash Next NVFP4 is 132 GB, DeepSeek 250 GB) can take the memory ComfyUI and the notebooks need. Set `mem_limit` (about 100g) on the service; Magnitude fits models to the container limit. Needs a Magnitude recreate.
+- [ ] **Short LiteLLM aliases** for the other models (only `qwen4` exists), and a default `JUPYTER_AI_MODEL` for the notebook template.
+- [ ] **Clean up the vLLM leftovers.** The `ai-stack_vllm_cache` volume, `secrets/hf_token` (Magnitude ignores `HF_TOKEN`; the init script and `compose.yaml` still create and declare it) and `LLAMA_SWAP_VERSION` / `VLLM_IMAGE` in an existing `.env`.
+- [ ] **Speech to text.** Whisper went with vLLM and Magnitude serves only GGUF language models, so there is no transcription endpoint. Needs a separate service (for example a Whisper container behind LiteLLM).
+- [ ] **Magnitude metrics.** Prometheus no longer scrapes any model server; check whether Magnitude exposes metrics and add a board.
+- [ ] **Magnitude behind a path.** Its app cannot be moved under `/magnitude`; a base-path option upstream would remove the root routes in the Caddyfile (`/assets`, `/rpc`, `/health`, `/auth/session`, `/models`, ...).
 
 ## Observability
 
@@ -31,4 +38,4 @@ Planned work that is not part of the current setup. Things still to check are in
   - add `--collector.netdev.device-include` filters and mount `/proc/1/net` from the host.
 
   Then add host traffic panels (per-interface rx/tx, errors) to `observability/grafana/dashboards/gb10-overview.json`. Keep `--no-collector.cpufreq`, which hangs on the GB10.
-- [ ] **Fuller dashboards**: vLLM, LiteLLM and OpenClaw boards (only the overview ships).
+- [ ] **Fuller dashboards**: Magnitude (its metrics are not scraped yet), LiteLLM and OpenClaw boards (only the overview ships).
