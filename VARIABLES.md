@@ -128,7 +128,7 @@ Container environment (in `compose.yaml`): `comfy-mcp` — `COMFY_PUBLIC_URL` (l
 | MinIO OIDC alias `<PUBLIC_HOST>` → `172.17.0.1:443` | Caddyfile (last site block), `compose.yaml` (`minio` `extra_hosts`, `data/caddy-root.crt`) |
 | Dashboard uid `10001` | `dashboard/Dockerfile` (`USER app`), owner of `/run/gb10-elevate/web.sock` set by `host/elevate-setup.sh` |
 | Account uid range 20000-29999 | `host/sync-accounts.sh`, `host/gb10-users.nft`, `host/gb10-elevated`, the auditd rule `host/gb10-elevate.audit.rules` |
-| Model context = OpenClaw context window | the context Magnitude runs the model with, `scripts/nemoclaw-setup.sh` (`NEMOCLAW_CONTEXT_WINDOW`, `NEMOCLAW_MODEL`), and the live `contextWindow` in the sandbox's `openclaw.json` |
+| Model context = OpenClaw context window | the context Magnitude runs the model with, `scripts/nemoclaw-setup.sh` (`NEMOCLAW_CONTEXT_WINDOW`, `NEMOCLAW_MODEL`, default `qwen4`), and the live `contextWindow` in the sandbox's `openclaw.json` |
 | `litellm` group | `users.yml`, the `litellm` OIDC authorization policy and the `/llm` rule in `authelia/configuration.yml`; at most 5 members (LiteLLM's free SSO limit) |
 | MCP listener `172.17.0.1:8443` | Caddyfile, `nemoclaw-setup.sh` (`MCP_URL`, `--trusted-private-host`) |
 | Caddy root CA | `caddy_data` volume → `data/caddy-root.crt` → baked into the sandbox at onboard |
