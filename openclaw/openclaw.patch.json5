@@ -6,8 +6,13 @@
 // token on every container start, and OpenClaw refuses `trusted-proxy` auth while a token is configured, so SSO into OpenClaw
 // is not possible with NemoClaw 0.0.137. Authelia gates the URL; the browser also needs the gateway token and a paired device.
 //
-// The model, provider and inference route are written by `nemoclaw onboard`; there is deliberately no `agents` block.
+// The model, provider and inference route are written by `nemoclaw onboard`. Thinking: Magnitude streams it as delta.reasoning_content and takes
+// reasoning_effort none/low/high/xhigh, so the live qwen4 model entry also carries (set once with `openclaw config patch --replace-path
+// models.providers.inference.models`, because onboarding writes that array): compat { supportsReasoningEffort: true, thinkingFormat: "openai",
+// supportedReasoningEfforts: [none, low, high, xhigh], reasoningEffortMap: { off: none, minimal: low, low: low, medium: low, high: high, xhigh: xhigh } }.
 {
+  agents: { defaults: { thinkingDefault: "low" } },   // the agent's thinking level (/think changes it per session); "off" hid it
+  ui: { prefs: { chatShowThinking: true } },          // show the thinking in the Control UI chat
   gateway: {
     publicOrigin: "https://__PUBLIC_HOST__",
     controlUi: {
