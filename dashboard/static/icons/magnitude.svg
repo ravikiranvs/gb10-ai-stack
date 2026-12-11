@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="354 234 134 128" role="img" aria-label="Magnitude icon">
   <style>
-    g { fill: #000000; }
-    @media (prefers-color-scheme: dark) { g { fill: #FFFFFF; } }
+    g { fill: #FFFFFF; }
   </style>
   <g>
     <path d="m434.63 302.73c-.5-.47-1.28-.49-1.8-.03-2.94 2.61-7.29 4.14-11.89 4.14s-8.94-1.53-11.89-4.14c-.52-.46-1.29-.44-1.8.03l-2.5 2.33c-.58.55-.56 1.46.03 2 4.08 3.74 9.88 5.87 16.15 5.87s12.07-2.12 16.15-5.87c.59-.54.61-1.46.03-2z"/>

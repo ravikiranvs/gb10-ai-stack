@@ -31,7 +31,7 @@
 clients:
   dashboard:
     token_file: /run/secrets/bridge_dashboard_token
-    allow: ["openclaw.devices.*", "openclaw.gateway_token"]
+    allow: ["openclaw.devices.*", "openclaw.gateway_token", "magnitude.models"]
   jupyterhub:
     token_file: /run/secrets/bridge_jupyterhub_token
     allow: ["notebook.*", "litellm.key", "s3.provision"]
@@ -146,6 +146,15 @@ actions:
     exec: {user: root}
     argv: [python3, -c, "import json;print(json.load(open('/sandbox/.openclaw/openclaw.json'))['gateway']['auth']['token'])"]
     sensitive: true
+
+  # ───────── Magnitude (language models) ─────────
+  magnitude.models:
+    description: List the models installed in Magnitude with their state, quant, size, context and speed estimate (read-only)
+    kind: exec
+    target: {label: "com.docker.compose.service=magnitude"}
+    argv: [magnitude, models, list, --json]
+    max_output: 262144
+    output: json
 
   # ───────── Notebook containers for JupyterHub ─────────
   notebook.spawn:

@@ -104,6 +104,61 @@ def litellm_names() -> dict[str, list[str]]:
     return out
 
 
+
+def _gb(n) -> str:
+    return f"{n / 1e9:.0f} GB" if n and n >= 1e10 else (f"{n / 1e9:.1f} GB" if n else "")
+
+
+def _ctx(n) -> str:
+    return "" if not n else (f"{n / 1048576:g}M" if n >= 1048576 else f"{n // 1024}K")
+
+
+async def magnitude_models() -> list[dict] | None:
+    """The models Magnitude has installed, from `magnitude models list --json` through ops-bridge (the dashboard holds no Magnitude key).
+    None when the bridge or Magnitude cannot be reached."""
+    try:
+        res = await devices.bridge("magnitude.models")
+    except devices.BridgeError:
+        return None
+    data = res.get("json") if res.get("ok") else None
+    if not isinstance(data, dict):
+        return None
+    out = []
+    for m in data.get("models") or []:
+        acq = m.get("acquisitionState") or {}
+        pres = m.get("presentation") or {}
+        exp = m.get("explore") or {}
+        dev = exp.get("developer") or {}
+        serving = m.get("servingState") or {}
+        assess = serving.get("assessment") or {}
+        res_state = assess.get("residency") or {}
+        perf = res_state.get("performance") or res_state.get("floorPerformance") or {}
+        samples = perf.get("samples") or []
+        tps = samples[0].get("estimatedTokensPerSecond") if samples else None
+        run = (acq.get("residencyState") or {}).get("_tag")
+        if acq.get("_tag") == "Installed":
+            state = {"Ready": "ready", "Stopped": "unloaded", None: "unloaded"}.get(run, (run or "unloaded").lower())
+        else:
+            state = (acq.get("_tag") or "unknown").lower()
+        quant = (exp.get("quant") or {}).get("name") or (serving.get("metadata") or {}).get("quantization") or ""
+        ctx = (assess.get("profile") or {}).get("contextLength") or (serving.get("metadata") or {}).get("maximumContextLength")
+        out.append({
+            "id": m.get("modelId", ""),
+            "name": pres.get("displayName") or m.get("modelId", ""),
+            "variant": pres.get("variantLabel") or quant,
+            "state": state,
+            "size": _gb((acq.get("installation") or {}).get("installedBytes") or m.get("storageBytes")),
+            "context": _ctx(ctx),
+            "tps": round(tps) if tps else None,
+            "streamed": res_state.get("_tag") == "Streamed",
+            "intelligence": exp.get("intelligence"),
+            "developer": dev.get("name"),
+        })
+    order = {"ready": 0}
+    out.sort(key=lambda x: (order.get(x["state"], 1), -(x["intelligence"] or 0)))
+    return out
+
+
 # ─────────────────────────── status ───────────────────────────
 
 async def collect_status() -> dict:
@@ -144,6 +199,7 @@ async def collect_status() -> dict:
     )
     sandbox = next((s for s in services if NEMOCLAW_SANDBOX in s["name"]), None)
     tts = next((s for s in services if "kokoro" in s["name"]), None)
+    llms = await magnitude_models()
     magnitude = next((s for s in services if "magnitude" in s["name"]), None)
 
     gib = 1024 ** 3
@@ -156,6 +212,7 @@ async def collect_status() -> dict:
         "sandbox": sandbox,
         "tts": tts,
         "magnitude": magnitude,
+        "llms": llms,
         "memory": {
             "available_gib": round(mem_avail / gib, 1) if mem_avail else None,
             "total_gib": round(mem_total / gib, 1) if mem_total else None,

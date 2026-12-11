@@ -1,22 +1,38 @@
 <div class="card">
   <h2>Models</h2>
-  <p style="margin:0 0 12px"><small>API base URL <button class="copy" data-copy="{{ s.api_base }}">{{ s.api_base }}</button> · pass a name from the <b>Use as</b> column as <code>model</code> (click to copy)</small></p>
+  {% set llm_ready = (s.llms or []) | selectattr('state', 'equalto', 'ready') | list %}
+  {% set llm_first = (llm_ready[0] if llm_ready else ((s.llms or [])[0] if s.llms else none)) %}
+  <div class="apibox">
+    <div><small>API base URL (OpenAI-compatible)</small><br>
+      <code>{{ s.api_base }}</code> <button class="copy" data-copy="{{ s.api_base }}">copy</button></div>
+    {% if llm_first %}
+    <div><small>Example call with <b>{{ llm_first.name }}</b>: a LiteLLM key in <code>$LITELLM_KEY</code></small>
+      <button class="copy" data-copy='curl {{ s.api_base }}/chat/completions -H "Authorization: Bearer $LITELLM_KEY" -H "Content-Type: application/json" -d &apos;{"model": "{{ llm_first.id }}", "max_tokens": 1000, "messages": [{"role": "user", "content": "Hello"}]}&apos;'>copy curl</button></div>
+    {% endif %}
+    <div><small>Pass a model's id as <code>model</code>. Reasoning models need <code>max_tokens</code> of 1000 or more, or the answer never starts. A model that is <b>unloaded</b> is loaded by its first request, which can take minutes.</small></div>
+  </div>
   <table>
     <thead><tr><th>Model</th><th>Use as</th><th>State</th><th>Idle</th><th></th></tr></thead>
     <tbody>
-    {% set mg = s.magnitude %}
+    {% if s.llms is none %}
+      <tr><td colspan="5"><span class="dot bad"></span>LLMs · Magnitude: model list unavailable
+        {% if s.magnitude %}(container {{ s.magnitude.state }}){% else %}(container not found){% endif %}</td></tr>
+    {% elif not s.llms %}
+      <tr><td colspan="5"><small>LLMs · Magnitude: no models installed. Pull one in Magnitude's <b>Models</b> page.</small></td></tr>
+    {% endif %}
+    {% for m in s.llms or [] %}
+      {% set up = m.state == 'ready' %}
+      {% set mid = m.state in ['downloading', 'installing', 'starting', 'loading'] %}
       <tr>
-        <td>LLMs · Magnitude<br><small>models you pulled; reached through LiteLLM under their own names</small></td>
-        <td><small>the model's own name (<code>magnitude models</code>)</small></td>
-        <td>
-          {% if not mg %}<span class="pill bad-p"><span class="dot bad"></span>not found</span>
-          {% elif mg.state == 'running' and 'unhealthy' not in (mg.status or '') and 'starting' not in (mg.status or '') %}<span class="pill ok-p"><span class="dot ok"></span>ready</span>
-          {% elif mg.state == 'running' %}<span class="pill warn-p"><span class="dot warn"></span>{{ 'unhealthy' if 'unhealthy' in mg.status else 'starting' }}</span>
-          {% else %}<span class="pill bad-p"><span class="dot bad"></span>{{ mg.state }}</span>{% endif %}
-        </td>
+        <td>{{ m.name }}{% if m.variant %} <small>· {{ m.variant }}</small>{% endif %}<br>
+          <small>{{ [m.size, (m.context ~ ' context') if m.context else '', ('~' ~ m.tps ~ ' tok/s' ~ (' (streams from SSD)' if m.streamed else '')) if m.tps else '',
+                     m.developer, (m.intelligence ~ '% intelligence') if m.intelligence else ''] | select | join(' · ') }}</small></td>
+        <td><button class="copy" data-copy="{{ m.id }}">copy id</button><br><small style="word-break:break-all">{{ m.id }}</small></td>
+        <td><span class="pill {{ 'ok-p' if up else ('warn-p' if mid else '') }}"><span class="dot {{ 'ok' if up else ('warn' if mid else '') }}"></span>{{ m.state }}</span></td>
         <td>—</td>
         <td></td>
       </tr>
+    {% endfor %}
     {% set im = s.image %}
       <tr>
         <td>Image · ComfyUI<br><small>flux-schnell workflow</small></td>
