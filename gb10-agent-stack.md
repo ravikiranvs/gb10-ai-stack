@@ -69,6 +69,7 @@ Networks: `ai` (apps), `obs` (telemetry), `notebooks` (JupyterHub, the notebook 
 | `/s3/*` | MinIO console `127.0.0.1:9001` (OIDC, no `forward_auth`) | admins, users (the group names the MinIO policy) |
 | `/term/*` | ttyd on a Unix socket (`data/ttyd/run`), `Remote-User` set by Caddy | admins, users |
 | `/comfy/*` | ComfyUI | admins |
+| `/comfy-api/*` | `comfy-gate` → ComfyUI (four requests, see §5) | holders of `COMFY_API_TOKEN`, no Authelia |
 | `/magnitude/` and `/assets/*`, `/favicon.svg`, `/health`, `/rpc`, `/auth/session`, `/models`, `/connections`, `/usage`, `/settings` | Magnitude web app (`127.0.0.1:10100`); root paths because the app cannot be moved under a prefix | admins |
 | `/brand/*`, `/favicon.ico`, `/get_favicon` | static files from `branding/` (public: login pages and Portainer's logo URL load them) | anyone |
 | anything else, and the old `/admin` | redirect to `/home/` | |
@@ -81,6 +82,7 @@ Access rules live in `authelia/configuration.yml` (`default_policy: deny`, `two_
 |---|---|
 | Browser | Authelia session (password + TOTP or passkey). Dashboard, OpenClaw, Terminal, ComfyUI and the LiteLLM UI are checked by Caddy (`forward_auth`); Grafana, Portainer, LiteLLM, JupyterHub and MinIO sign in through OIDC (below). *Account* on the dashboard opens Authelia's settings (password, authenticators, security keys) |
 | OIDC apps | Authelia clients `grafana`, `portainer`, `litellm`, `jupyterhub`, `minio` (`authelia/configuration.yml`; every sign-in needs two-factor). Grafana: `admins` → Admin, others Viewer. Portainer (EE): `admins` → Administrator, `users` team → Standard User. LiteLLM: only the `litellm` group may sign in (its SSO is free for 5 users), everyone starts as a viewer. JupyterHub: `admins` are Hub admins. MinIO: the `groups` claim names the policy (`minio/policies/admins.json`, `users.json`) |
+| Scripts making images | `COMFY_API_TOKEN` (`.env`) as a bearer token on `/comfy-api/*`, checked by Caddy. One shared token, no expiry; rotate it as in the [README](README.md#daily-operations) |
 | API clients | LiteLLM virtual key: `laptop` (any model, 30 rpm, $50 / 30 d), `scripts` (any model, 10 rpm), `openclaw-sandbox` (any model, 60 rpm, the only key with MCP access) |
 | Notebooks | Each person's container gets their own LiteLLM key `nb-<user>` (10 rpm; every Magnitude model, `kokoro`) and MinIO key, both derived from `secrets/jupyterhub_cred_secret` by `bridge_spawner.py` and created through ops-bridge (`litellm.key`, `s3.provision`), so nothing is stored and they are stable across restarts |
 | Sandbox → LiteLLM | `openclaw-sandbox` key held in the OpenShell credential store; never inside the sandbox |
@@ -103,6 +105,8 @@ Access rules live in `authelia/configuration.yml` (`default_policy: deny`, `two_
 ## 5. Image generation path
 
 Agent → OpenShell MCP proxy → `https://172.17.0.1:8443/llm/comfy_image/mcp` (Caddy, key-only, certificate from Caddy's CA which the sandbox trusts via `NEMOCLAW_CORPORATE_CA_BUNDLE`) → LiteLLM → `comfy-mcp` → ComfyUI. The tool returns text with an `image_url` and ready-made `markdown` (`https://<PUBLIC_HOST>/comfy/view?…`, loaded by the user's logged-in browser). OpenClaw would turn an inline image into a huge base64 string and overflow the context, hence links. It also hides MCP tools behind a search, so `nemoclaw-setup.sh notes` adds a line to the agent's `AGENTS.md` telling it to call `comfy_image-generate_image` and paste the returned markdown. The note lives in the sandbox workspace, not in git.
+
+**Script path (public).** `/comfy-api/*` → Caddy (bearer token, method and path allowlist, 64 KB body limit, `Authorization` and `Cookie` removed) → `comfy-gate` (`127.0.0.1:8189`, `comfy-gate/gate.py`) → ComfyUI. The gate exists because `POST /prompt` runs any graph of any loaded node (about a thousand, including paid partner nodes, training and model saving) and Caddy cannot inspect a JSON body; `/view` would otherwise read `input/`, `temp/` and everyone's images, whose names are sequential. So it rebuilds the graph from an allowlist (FLUX schnell, bounded size, batch and steps), saves under `output/api/`, serves only PNGs from there, and removes the command line from `/system_stats`. To allow another model or node, add it to `NODES` in `gate.py` with a check for every input, then `docker compose restart comfy-gate`. It caps the queue at 4 jobs; it does not know whether Magnitude is loading a model.
 
 ## 6. Dashboard and ops-bridge
 

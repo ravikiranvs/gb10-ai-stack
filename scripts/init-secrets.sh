@@ -110,6 +110,12 @@ fi
 grep -q '^GENERIC_CLIENT_SECRET=' "$SECRETS/litellm.env" || { echo "GENERIC_CLIENT_SECRET=$(cat "$SECRETS/litellm_oidc_secret")" >> "$SECRETS/litellm.env"; echo "updated  secrets/litellm.env (OIDC client secret)"; }
 
 [[ -f "$ROOT/.env" ]] || { cp "$ROOT/.env.example" "$ROOT/.env"; echo "created  .env (edit it)"; }
+# Bearer token for the public /comfy-api/* route; compose refuses to start without it (printf is a builtin, so it never shows in `ps`).
+grep -q '^COMFY_API_TOKEN=.' "$ROOT/.env" || {
+  sed -i '/^COMFY_API_TOKEN=/d' "$ROOT/.env"
+  printf 'COMFY_API_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$ROOT/.env"
+  echo "created  COMFY_API_TOKEN in .env"
+}
 [[ -f "$ROOT/authelia/users.yml" ]] || {
   cp "$ROOT/authelia/users.yml.example" "$ROOT/authelia/users.yml"
   echo "created  authelia/users.yml (set a password hash)"

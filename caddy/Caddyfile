@@ -142,6 +142,28 @@ http://:9080 {
 		}
 	}
 
+	# Image generation for scripts that cannot do the browser login (public): a bearer token instead of Authelia, four requests only, and
+	# never straight to ComfyUI: comfy-gate rebuilds each request from an allowlist (comfy-gate/gate.py). Everything else is 401 or 403.
+	# COMFY_API_TOKEN must be hex (a `*` in it would be a wildcard here); compose refuses to start without it. Caddy's logs redact
+	# Authorization by default, so do not turn on the log_credentials option.
+	handle /comfy-api/* {
+		@unauthorized not header Authorization "Bearer {$COMFY_API_TOKEN}"
+		@allowed expression `({method} == 'POST' && path('/comfy-api/prompt')) || ({method} == 'GET' && path('/comfy-api/history/*', '/comfy-api/view', '/comfy-api/system_stats'))`
+		route {
+			respond @unauthorized 401
+			handle @allowed {
+				request_body {
+					max_size 64KB
+				}
+				uri strip_prefix /comfy-api
+				request_header -Authorization
+				request_header -Cookie
+				reverse_proxy 127.0.0.1:8189
+			}
+			respond 403
+		}
+	}
+
 	# Brand assets: public so Portainer's custom-logo URL (fetched by the browser) and the login pages can load them
 	handle /brand/* {
 		uri strip_prefix /brand

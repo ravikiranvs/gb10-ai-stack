@@ -14,6 +14,7 @@ Created from `.env.example` by `scripts/init-secrets.sh`. Holds no secrets. Afte
 | `TZ` | Timezone | `UTC` |
 | `PORTAINER_IMAGE` | Portainer EE tag (arm64). Needs a license, entered in the UI | `portainer/portainer-ee:2.45.3` |
 | `*_IMAGE` (including `MAGNITUDE_IMAGE`: pin a version tag, not `latest`), `COMFYUI_REF` | Pinned versions | see `.env.example` |
+| `COMFY_API_TOKEN` | **Secret.** Bearer token for the public `/comfy-api/*` route: hex only, compose refuses to start when unset or empty. `scripts/init-secrets.sh` generates it; rotate as in the README | `openssl rand -hex 32` |
 | `COMFY_IDLE_MINUTES` | Idle time before the dashboard frees ComfyUI | `10` |
 | `TTYD_UID`, `TTYD_GID` | uid/gid the browser-terminal container runs as. Must own `secrets/ssh_ca` (mode 600): the user that ran `init-secrets.sh` (`id -u`, `id -g`) | `1000` |
 | `NOTEBOOK_MEM_LIMIT` | Memory cap for each person's notebook container, no swap (shared with the GPU on the GB10) | `16g` |
@@ -78,6 +79,7 @@ docker compose exec authelia authelia storage user webauthn delete <username> --
 | `authelia/configuration.yml` | Templated from `.env`. Session lengths, lockout, access rules (`group:admins` / `group:users` per path; `/llm` is `admins` + `litellm`; `/comfy` admins only), the OIDC clients (`portainer`, `grafana`, `jupyterhub`, `minio`, `litellm`) and their authorization policies. Notifier switches on `SMTP_ADDRESS` |
 | `caddy/Caddyfile` | Routes. Listeners `127.0.0.1:9080` (Funnel target), `https://172.17.0.1:8443` (sandbox MCP; must equal `MCP_URL` in `nemoclaw-setup.sh`) `http://172.17.0.1:9081` (OIDC token/userinfo for Grafana, LiteLLM, Portainer, JupyterHub) and `https://<PUBLIC_HOST>` on `172.17.0.1:443` (OIDC discovery for MinIO, Caddy's internal CA); upstream ports must match `compose.yaml`. `/brand/*` and `/favicon.ico` serve `branding/` |
 | `litellm/config.yaml` | Model names (a `*` route to Magnitude, so every pulled model is served under its own name; `kokoro`, alias `tts-1`; the short alias `qwen4` for the OpenClaw model; the dashboard's *Models* tab lists Magnitude's models through the ops-bridge action `magnitude.models` and reads this file for the other names), the `comfy_image` MCP server, 900 s timeouts (must exceed a vLLM cold start), `trusted_proxy_ranges` (Docker address pools) |
+| `comfy-gate/gate.py` | What `/comfy-api/*` accepts: `NODES` (node types and input bounds), `CHECKPOINT` (must match the workflow), `MAX_QUEUE`, `MAX_BODY` (also in the Caddyfile). `docker compose restart comfy-gate` after editing |
 | `comfyui/workflows/flux-schnell-api.json` | `ckpt_name` must exist in `${MODELS_DIR}/comfy/checkpoints/`. `comfy-mcp` and the dashboard warm-up address nodes `1`–`7` by ID |
 | `ops-bridge/actions.yaml` | The complete allow-list of container actions, per client token. Validated at start-up; the bridge refuses to start on a mistake. Header of the file documents every option |
 | `openclaw/openclaw.patch.json5` | Applied in the sandbox by `nemoclaw-setup.sh config` (`__PUBLIC_HOST__` filled from `.env`): public origin, base path `/openclaw`, allowed origins. `gateway.auth` stays unset on purpose |
@@ -121,7 +123,7 @@ Container environment (in `compose.yaml`): `comfy-mcp` — `COMFY_PUBLIC_URL` (l
 | `ssh_ca` | ttyd secret; `ssh_ca.pub` is for the host's sshd (`host/`) |
 | `TTYD_UID`, `TTYD_GID` | `.env` → `ttyd` (`user:`) |
 | `MINIO_IMAGE`, `MC_IMAGE` | `.env` → `minio`, `minio-mc` |
-| Host ports 9091, 4000, 3000, 8000, 8188, 9000, 9001, 9010, 9080, 18789 | `compose.yaml` and Caddyfile (`18789` is the sandbox forward NemoClaw creates) |
+| Host ports 9091, 4000, 3000, 8000, 8188, 8189, 9000, 9001, 9010, 9080, 18789 | `compose.yaml` and Caddyfile (`18789` is the sandbox forward NemoClaw creates) |
 | `DOCKER_BRIDGE_IP` | `.env` = `openshell-docker` gateway = `host.openshell.internal` inside the sandbox |
 | OIDC clients `portainer`, `grafana`, `litellm`, `jupyterhub`, `minio` | `authelia/configuration.yml` (client ids, redirect URIs, `token_endpoint_auth_method`), `compose.yaml` (Grafana, LiteLLM, MinIO env), `jupyterhub/jupyterhub_config.py`, `scripts/portainer-setup.sh`. Redirects: `/portainer/`, `/grafana/login/generic_oauth`, `/llm/sso/callback`, `/jupyter/hub/oauth_callback`, `/s3/oauth_callback` |
 | OIDC token listener `172.17.0.1:9081` | Caddyfile, `compose.yaml` (Grafana, LiteLLM), `jupyterhub_config.py`, `scripts/portainer-setup.sh` |

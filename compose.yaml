@@ -86,6 +86,7 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST}          # for the OIDC token listener's X-Forwarded-Host
+      COMFY_API_TOKEN: ${COMFY_API_TOKEN:?set COMFY_API_TOKEN in .env (openssl rand -hex 32)}   # bearer token for /comfy-api/*
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./branding:/srv/branding:ro
@@ -206,6 +207,20 @@ services:
       timeout: 5s
       retries: 10
       start_period: 60s
+
+  comfy-gate:                              # filters the public /comfy-api/* route before ComfyUI (Caddy checks the token)
+    image: python:3.12-slim
+    command: ["python", "-I", "-u", "/app/gate.py"]
+    restart: unless-stopped
+    networks: [ai]
+    ports: ["127.0.0.1:8189:8189"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    volumes:
+      - ./comfy-gate:/app:ro
 
   comfy-mcp:
     build: ./comfy-mcp
