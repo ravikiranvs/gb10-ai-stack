@@ -165,6 +165,7 @@ services:
       GENERIC_USER_DISPLAY_NAME_ATTRIBUTE: name
     volumes:
       - ./litellm/config.yaml:/app/config.yaml:ro
+      - ./litellm/litellm_image_cap.py:/app/litellm_image_cap.py:ro   # callback in config.yaml; keeps the newest 16 images for qwen4
       - ./branding:/app/branding:ro
     depends_on:
       litellm-db:
